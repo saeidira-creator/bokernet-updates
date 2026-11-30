@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#13234d">
+<title>انباربوک</title>
+<link rel="icon" type="image/svg+xml" href="img/anbarbok-mark.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside id="side" class="side" hidden>
+    <a class="brand" href="#/">
+      <img src="img/anbarbok-mark.svg" alt="" width="40" height="40">
+      <span class="wordmark"><span>انبار<b>بوک</b></span><small>انبارداری و تحویل کالا</small></span>
+    </a>
+    <nav id="nav"></nav>
+    <div class="side-foot"><div class="ver" id="ver"></div></div>
+  </aside>
+  <div class="main">
+    <header class="topbar" id="topbar" hidden>
+      <button class="icon-btn" id="menuBtn" type="button" aria-label="منو"><span data-ico="menu"></span></button>
+      <span class="top-title"><img src="img/anbarbok-mark.svg" alt="" width="28" height="28"><span>انبار<b>بوک</b></span></span>
+      <span class="hpill" id="holooPill" title="وضعیت اتصال به هلو"><i></i><span>هلو</span></span>
+      <span class="tb-spacer"></span>
+      <div class="user">
+        <span class="avatar" id="meAvatar"></span>
+        <span class="user-txt"><b id="meName"></b><small id="meRole"></small></span>
+        <span class="user-sep"></span>
+        <button class="ubtn" id="btnPass" type="button" title="تغییر رمز عبور"><span data-ico="key"></span><span class="ul">تغییر رمز</span></button>
+        <button class="ubtn out" id="btnLogout" type="button" title="خروج از حساب"><span data-ico="logout"></span><span class="ul">خروج</span></button>
+      </div>
+    </header>
+    <div id="holooBar" class="holoo-bar" hidden></div>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="scrim" class="scrim" hidden></div>
+<div id="modal" class="modal" hidden><div class="modal-box" id="modalBox"></div></div>
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+<script src="scanner.js"></script>
+</body>
+</html>
