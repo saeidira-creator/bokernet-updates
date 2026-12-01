@@ -329,7 +329,7 @@ select{flex-shrink:0;max-width:100%;width:auto;padding-left:30px}
 .blabel{width:var(--lw);height:var(--lh);background:#fff;color:#000;box-sizing:border-box;padding:1.2mm 2mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4mm;overflow:hidden;text-align:center}
 .lsheet.prev .blabel{outline:1px dashed #b9c3da}
 .blabel .l-co{font-size:6.5pt;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;max-width:100%}
-.blabel .l-name{font-size:7.5pt;font-weight:700;line-height:1.15;max-height:2.3em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.blabel .l-name{font-size:7.5pt;font-weight:700;line-height:1.15;max-height:calc(2 * 1.15em);overflow:hidden}
 .blabel svg.bc{width:100%;flex:1 1 auto;min-height:6mm;max-height:60%}
 .blabel .l-code{font-size:7.5pt;font-weight:700;letter-spacing:.5px;line-height:1.1;white-space:nowrap}
 .blabel .l-nobc{font-size:7pt;color:#a00}
@@ -621,11 +621,11 @@ body.cam-on{overflow:hidden}
 .blabel.dz{flex-direction:row;align-items:stretch;justify-content:stretch;padding:1.2mm 1.5mm;gap:1mm}
 .dz-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:.3mm}
 .dz-head{display:flex;align-items:center;justify-content:center;gap:1.2mm;direction:ltr;line-height:1}
-.dz-head img{height:4.2mm;width:auto}
+.dz-head img{height:1.25em;width:auto}
 .dz-head b{font-family:"Times New Roman",Georgia,serif;font-size:10pt;font-weight:900;letter-spacing:.6px}
-.dz-name{font-size:7.5pt;font-weight:800;line-height:1.2;text-align:center;max-height:2.45em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.dz-name{font-size:7.5pt;font-weight:800;line-height:1.15;text-align:center;max-height:calc(3 * 1.15em);overflow:hidden}
 .dz-big{font-size:10.5pt;font-weight:900;line-height:1.05;letter-spacing:.6px}
-.dz-samt{font-size:6.8pt;font-weight:700;letter-spacing:1.2px;line-height:1}
+.dz-samt{font-size:6.8pt;font-weight:700;letter-spacing:.3px;line-height:1}
 .blabel.dz svg.bc{width:96%;flex:1 1 auto;min-height:5mm;max-height:34%}
 .dz-code{font-family:Consolas,"Courier New",monospace;font-size:8pt;font-weight:700;letter-spacing:.8px;line-height:1}
 .dz-date{writing-mode:vertical-rl;transform:rotate(180deg);font-size:7pt;font-weight:700;letter-spacing:.5px;display:flex;align-items:center;justify-content:center;white-space:nowrap}
@@ -708,3 +708,144 @@ select.ph-kind{width:auto!important;min-width:140px;align-self:center}
 .newver-bar .ico{width:18px;height:18px}
 .newver-bar span{flex:1;min-width:200px}
 @media (max-width:900px){.newver-bar{padding:8px 12px;font-size:13px}}
+
+/* v1.9.1: label text as big as it fits (fitText) + item label 34x50 (portrait) */
+.blabel.fitbox{justify-content:space-between}
+.blabel.fitbox > [data-fit],.dz-main > [data-fit]{align-self:stretch;max-width:100%;overflow:hidden;text-align:center}
+.blabel .l-co,.blabel .l-code,.dz-big,.dz-samt,.dz-code{white-space:nowrap}
+.dz-main{min-height:0}
+.dz-head{max-width:100%}
+.dz-head b{flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap}
+.lsheet.por .blabel.dz{flex-direction:column;padding:1.2mm 1.2mm;gap:.6mm}
+.lsheet.por .dz-main{flex:1 1 auto;gap:.5mm}
+.lsheet.por .dz-name{max-height:calc(3 * 1.18em)}
+.lsheet.por .dz-head img{height:5mm}
+.lsheet.por .blabel.dz svg.bc{width:100%;min-height:9mm;max-height:42%}
+.lsheet.por .dz-big,.lsheet.por .dz-samt,.lsheet.por .dz-code{letter-spacing:0}
+.lsheet.por .dz-date{writing-mode:horizontal-tb;transform:none;order:1;width:100%;white-space:nowrap;overflow:hidden;text-align:center;justify-content:center;line-height:1.1}
+/* carton labels 100x50 */
+.ctls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.ctl{width:100mm;height:50mm;background:#fff;color:#000;box-sizing:border-box;padding:2mm 2.5mm;display:flex;gap:2.5mm;overflow:hidden;outline:1px dashed #b9c3da;direction:rtl}
+.ctl-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1mm}
+.ctl-brand{display:flex;align-items:center;gap:1.5mm;font-size:9pt;font-weight:800;border-bottom:1.5px solid #000;padding-bottom:.8mm;white-space:nowrap;overflow:hidden;flex:none}
+.ctl-brand img{height:5mm;width:auto}
+.ctl-name{font-weight:900;line-height:1.15;max-height:calc(2 * 1.15em);overflow:hidden}
+.ctl-sub{font-weight:700;white-space:nowrap;overflow:hidden;display:flex;justify-content:space-between;gap:3mm}
+.ctl-items{line-height:1.25}
+.ctl-items div{display:flex;justify-content:space-between;align-items:baseline;gap:2mm;border-bottom:.3mm dotted #888}
+.ctl-items span{min-width:0;font-weight:700}
+.ctl-items b{font-weight:900;flex:none}
+.ctl-note{font-weight:800;border:1px dashed #000;border-radius:3px;padding:0 1.5mm;white-space:nowrap;overflow:hidden}
+.ctl-doc{margin-top:auto;white-space:nowrap;overflow:hidden;font-weight:600}
+.ctl-side{width:33mm;flex:none;display:flex;flex-direction:column;align-items:center;gap:1mm}
+.ctl-no{width:100%;box-sizing:border-box;border:.6mm solid #000;border-radius:2mm;display:flex;flex-direction:column;align-items:center;line-height:1.05;padding:.6mm 0}
+.ctl.seal .ctl-no{background:#000;color:#fff}
+.ctl-no span{font-size:9pt;font-weight:800}
+.ctl-no b{font-size:28pt;font-weight:900}
+.ctl-no small{font-size:8pt;font-weight:700}
+.ctl svg.bc{width:100%;flex:1 1 auto;min-height:8mm}
+.ctl-code{font-family:Consolas,"Courier New",monospace;font-size:8.5pt;font-weight:700;line-height:1}
+/* one sheet with every carton (packing list) */
+.pksheet{--ink:#14213d;--acc:#b8860b;background:#fff;color:#111;max-width:194mm;margin:0 auto;padding:7mm 8mm;border:1px solid var(--line);font-size:9.5pt;box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pksheet.pk-A5{max-width:140mm;font-size:8.5pt;padding:5mm}
+.pksheet .en{font-family:"Times New Roman",Georgia,serif;direction:ltr;letter-spacing:.08em}
+.pks-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:4mm;padding-bottom:3mm;border-bottom:.8mm solid var(--ink);position:relative}
+.pks-head::after{content:'';position:absolute;left:0;right:0;bottom:-1.8mm;height:.3mm;background:var(--acc)}
+.pks-brand{display:flex;align-items:center;gap:2.5mm}
+.pks-brand img{height:13mm;width:auto}
+.pks-brand div{display:flex;flex-direction:column;line-height:1.15}
+.pks-brand b.en{font-size:16pt;font-weight:900;color:var(--ink)}
+.pks-brand span{font-size:9pt;font-weight:700;color:#333}
+.pks-title{text-align:center;line-height:1.2}
+.pks-title h2{margin:0;font-size:17pt;font-weight:900;color:var(--ink)}
+.pks-title .sub{font-size:9pt;color:var(--acc);font-weight:700}
+.pks-doc{justify-self:end;display:grid;gap:.6mm;border:.3mm solid var(--ink);border-radius:2mm;padding:1.5mm 3mm;min-width:42mm}
+.pks-doc div{display:flex;justify-content:space-between;gap:4mm}
+.pks-doc span{color:#555;font-size:8pt}
+.pks-doc b{font-weight:800}
+.pks-bar{display:flex;align-items:stretch;gap:3mm;margin:5mm 0 3.5mm}
+.pks-party{display:flex;flex-direction:column;justify-content:center;background:#f4f6fa;border-radius:2mm;padding:1.5mm 3mm;min-width:30mm}
+.pks-party:first-child{flex:1}
+.pks-party span{font-size:7.5pt;color:#555}
+.pks-party b{font-size:10.5pt}
+.pks-stats{display:flex;gap:1.5mm}
+.pks-stats div{display:flex;flex-direction:column;align-items:center;justify-content:center;border:.3mm solid #c9cfdc;border-radius:2mm;padding:1mm 3mm;min-width:13mm;line-height:1.1}
+.pks-stats b{font-size:14pt;font-weight:900}
+.pks-stats span{font-size:7.5pt;color:#444}
+.pks-stats .all{background:var(--ink);border-color:var(--ink);color:#fff}
+.pks-stats .all span{color:#dfe4ef}
+.pks-stats .seal b{color:#1f7a4d}
+.pks-stats .mix b{color:#8a5a00}
+.pks-t{width:100%;border-collapse:collapse}
+.pks-t th{background:var(--ink);color:#fff;font-weight:700;font-size:8.5pt;padding:1.6mm 2mm;text-align:right;border:.2mm solid var(--ink)}
+.pks-t td{border:.2mm solid #c9cfdc;padding:1.3mm 2mm;text-align:right;vertical-align:middle}
+.pks-t tbody tr:not(.grp):nth-child(even) td{background:#fafbfd}
+.pks-t tr.grp td{font-weight:900;font-size:10pt;padding:1.8mm 2mm;border-right:1.2mm solid #1f7a4d;background:#eef6f1}
+.pks-t tr.grp.mix td{border-right-color:#b8860b;background:#fbf5e8}
+.pks-t tr.grp small{font-weight:500;font-size:8pt;color:#555;margin-right:2mm}
+.pks-t td.strong{font-weight:800;white-space:nowrap}
+.pks-t tfoot td{background:#f4f6fa;font-weight:900;border-top:.5mm solid var(--ink)}
+.pk-c{font-family:Consolas,monospace;font-size:.92em;white-space:nowrap}
+.pks-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm;margin-top:9mm}
+.pks-sign div{border:.3mm solid #c9cfdc;border-radius:2mm;height:20mm;padding:1.5mm 2.5mm;font-size:8.5pt;color:#444;display:flex;flex-direction:column}
+.pks-sign div::after{content:'نام و امضا';margin-top:auto;border-top:.2mm dashed #999;padding-top:1mm;font-size:7pt;color:#888}
+.pks-foot{display:flex;justify-content:space-between;margin-top:4mm;padding-top:1.5mm;border-top:.2mm solid #ddd;font-size:7.5pt;color:#777}
+.ctl-brand b.en{font-family:"Times New Roman",Georgia,serif;font-weight:900;letter-spacing:.06em;direction:ltr}
+.ctl-brand span{font-weight:700;margin-right:auto;font-size:.9em}
+.ct-chip.ct-seal{cursor:default;background:rgba(31,122,77,.35);border-color:#1f7a4d}
+@media print{
+  .pksheet{border:0;padding:0;max-width:none}
+  .pks-t thead{display:table-header-group}
+  .pks-t tr{break-inside:avoid}
+  .ctls{display:block}
+  .ctl{outline:0;page-break-after:always;break-after:page}
+}
+
+/* v1.9.1: top row of the item label = [logo DOOSTAN] ... [date] */
+.blabel.dz .dz-head{display:flex;align-items:center;justify-content:center;gap:1.5mm;direction:ltr;white-space:nowrap;line-height:1.05}
+.blabel.dz.has-date .dz-head{justify-content:space-between}
+.dz-brand{display:inline-flex;align-items:center;gap:.25em}
+.dz-brand img{height:1.3em;width:auto}
+.dz-brand b{font-family:"Times New Roman",Georgia,serif;font-size:1em;font-weight:900;letter-spacing:.04em}
+.dz-hdate{font-size:.72em;font-weight:800;direction:ltr}
+.blabel.dz svg.bc{min-height:6mm;max-height:30%}
+/* fitted text never gets squeezed by the flex layout (only the barcode gives way), so an overflow is seen and the text shrinks instead */
+.fitbox [data-fit]{flex-shrink:0}
+.dz-big,.dz-samt,.dz-code,.blabel .l-code,.blabel .l-co{line-height:1.2}
+.ctl-main > [data-fit]{flex-shrink:0}
+
+/* labels, carton labels and the carton sheet: everything in Vazirmatn (also DOOSTAN, codes and dates) */
+.blabel,.blabel *,.ctl,.ctl *,.pksheet,.pksheet *{font-family:"Vazirmatn","VazirmatnS",Tahoma,sans-serif!important}
+.dz-brand b,.ctl-brand b.en,.pksheet .en{letter-spacing:.03em}
+.dz-code,.ctl-code,.pk-c{letter-spacing:.02em}
+
+/* item label like the company sample (v1.9.1) */
+.blabel.dz{flex-direction:row;padding:1.3mm 1.5mm 1mm;gap:.8mm}
+.blabel.dz .dz-head{justify-content:center!important;line-height:1.1}
+.dz-brand{gap:.3em}
+.dz-brand img{height:1.05em}
+.dz-brand b{font-weight:900;letter-spacing:.12em!important}
+.dz-name{font-weight:800;line-height:1.25;max-height:calc(2 * 1.25em)}
+.dz-big{font-weight:900;letter-spacing:.04em}
+.dz-samt{font-weight:700;letter-spacing:.18em!important}
+.dz-code{font-weight:800;letter-spacing:.06em!important}
+.blabel.dz svg.bc{width:86%;min-height:5.5mm;max-height:26%}
+.blabel.dz .dz-date{order:-1;writing-mode:vertical-rl;transform:rotate(180deg);font-weight:800;white-space:nowrap;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+
+/* item label: use the full width (small side margins) */
+.blabel.dz{padding:1mm .7mm .8mm;gap:.4mm}
+.blabel.dz svg.bc{width:96%}
+
+/* item label 50x35: date close to the text, item name justified */
+.blabel.dz{gap:.25mm;padding:1mm .6mm .8mm .4mm}
+.blabel.dz .dz-date{line-height:1;padding:0}
+.blabel.dz .dz-name{text-align:center}
+.blabel.dz svg.bc{width:100%}
+
+/* carton bar: delete button on the selected carton; packing sheet in landscape */
+.ct-chipw{display:inline-flex;align-items:center;gap:2px}
+.ct-del{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(194,40,28,.85);color:#fff;cursor:pointer}
+.ct-del .ico{width:14px;height:14px}
+.pksheet.pk-A4.pk-landscape{max-width:281mm}
+.pksheet.pk-A5.pk-landscape{max-width:194mm}
+.pks-legend{font-size:7.5pt;color:#555;margin:2.5mm 0 0}

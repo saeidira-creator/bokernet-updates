@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const view = $('#view');
 let ME = null;           // {user, version, days}
-const WEB_VERSION = '1.9.0'; // must match src/AnbarBok.csproj <Version>
+const WEB_VERSION = '1.9.2'; // must match src/AnbarBok.csproj <Version>
 let pickState = null;    // current picking screen state
 
 // ------------------------------------------------------------------ icons (inline, no files)
@@ -141,7 +141,7 @@ async function api(path, opts = {}) {
     const er = new Error('ارتباط با سرور انباربوک قطع است (اینترنت انبار یا دفتر مرکزی). بعد از وصل شدن دوباره امتحان کنید.'); er.net = true; throw er;
   }
   clearTimeout(tm); setNet(true);
-  if (res.status === 401 && !path.endsWith('/login')) { ME = null; showLogin(); throw new Error('لطفاً دوباره وارد شوید'); }
+  if (res.status === 401 && !path.endsWith('/login')) { ME = null; showLogin(); const er = new Error('لطفاً دوباره وارد شوید'); er.auth = true; throw er; }
   const txt = await res.text();
   let data = null; try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
   if ((res.status === 405 || res.status === 404) && !(data && data.error) && path.startsWith('/api/'))
@@ -257,7 +257,7 @@ function flushAll() {
           let r;
           try { r = await api(`/api/delivery/${id}/scan`, { body: { barcode: it.barcode, aCode: it.aCode, qty: it.qty, cid: it.cid, offlineAt: it.offAt, carton: it.carton || 1, fullCarton: !!it.fullCarton }, timeout: 12000 }); }
           catch (e) {
-            if (e.net) return;                                    // still offline: keep the queue
+            if (e.net || e.auth) return;                          // still offline, or signed out: keep the queue (sent after logging in)
             problems.push(e.message); r = null;                   // e.g. delivery closed meanwhile
           }
           if (r) { last = r.delivery; if (r.scan && !r.scan.ok && r.scan.result !== 'dup') problems.push((r.scan.name ? r.scan.name + ': ' : '') + r.scan.message); }
@@ -290,7 +290,7 @@ function beepErr() { tone(220, .22, 'square', 0, .3); tone(180, .22, 'square', .
 
 // ------------------------------------------------------------------ modal
 function modal(html) { $('#modalBox').className = 'modal-box'; $('#modalBox').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBox input:not([disabled]),#modalBox select,#modalBox textarea'); if (f) setTimeout(() => f.focus(), 30); }
-function closeModal() { $('#modal').hidden = true; $('#modalBox').innerHTML = ''; if (pickState) focusScan(); }
+function closeModal() { if ($('#modal').dataset.locked) return; $('#modal').hidden = true; $('#modalBox').innerHTML = ''; if (pickState) focusScan(); }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
 
@@ -361,6 +361,11 @@ async function boot() {
   tb.innerHTML = `${ico('alert')}<b>نسخهٔ آزمایشی</b><span>فقط برای تست و آموزش است؛ اطلاعات واقعی کار را اینجا ثبت نکنید. پس از پایان تست، همهٔ اطلاعات انباربوک پاک می‌شود. (در هلو هیچ تغییری ایجاد نمی‌شود)</span>`;
   tb.hidden = !ME.testMode;
   if (!tb.parentNode) $('#holooBar').before(tb);
+  // the service was updated while this page was open (e.g. signed in again after the update): load the new pages once, by itself
+  if (String(ME.version || '').split('+')[0] !== WEB_VERSION && qCount() === 0) {
+    let done = ''; try { done = sessionStorage.getItem('ab.vreload') || ''; } catch (e) { }
+    if (done !== ME.version) { try { sessionStorage.setItem('ab.vreload', ME.version); } catch (e) { } location.reload(); return; }
+  }
   if (String(ME.version || '').split('+')[0] !== WEB_VERSION) {
     const bar = $('#verBar') || Object.assign(document.createElement('div'), { id: 'verBar', className: 'holoo-bar' });
     bar.style.background = 'var(--warn-tint)'; bar.style.color = 'var(--warn)'; bar.style.borderColor = '#f3dcab';
@@ -368,6 +373,24 @@ async function boot() {
     $('#holooBar').after(bar);
   }
   route();
+  if (ME.mustChangePassword) forcePassword();
+}
+/** The password no longer meets the rules (e.g. a simple one from before): it must be changed before working. */
+function forcePassword() {
+  modal(`<h2>${ico('alert')} رمز عبور باید عوض شود</h2>
+    <p class="small">رمز فعلی شما ساده است و برای امنیت انباربوک باید همین حالا آن را عوض کنید: حداقل ۸ حرف، شامل حرف و عدد، و غیر از رمزهای رایج.</p>
+    <label for="f1">رمز فعلی</label><input id="f1" type="password" dir="ltr">
+    <label for="f2">رمز جدید</label><input id="f2" type="password" dir="ltr">
+    <label for="f3">تکرار رمز جدید</label><input id="f3" type="password" dir="ltr">
+    <p class="err small" id="ferr"></p>
+    <div class="modal-actions"><button id="fok">ذخیره رمز</button><button class="sec" id="fout">خروج</button></div>`);
+  $('#modal').dataset.locked = '1';
+  $('#fout').onclick = async () => { try { await api('/api/logout', { body: {} }); } catch (e) { } delete $('#modal').dataset.locked; closeModal(); ME = null; showLogin(); };
+  $('#fok').onclick = async () => {
+    if ($('#f2').value !== $('#f3').value) return $('#ferr').textContent = 'تکرار رمز با رمز جدید یکی نیست';
+    try { await api('/api/me/password', { body: { oldPassword: $('#f1').value, newPassword: $('#f2').value } }); delete $('#modal').dataset.locked; closeModal(); ME.mustChangePassword = false; toast('رمز عبور تغییر کرد'); }
+    catch (e) { $('#ferr').textContent = e.message; }
+  };
 }
 async function checkHoloo() {
   try {
@@ -748,7 +771,41 @@ function flashHtml(flash, complete) {
 function ctState(id) { try { return JSON.parse(sessionStorage.getItem('ab.ct.' + id) || '{}'); } catch (e) { return {}; } }
 function ctSave(id, st) { try { sessionStorage.setItem('ab.ct.' + id, JSON.stringify(st)); } catch (e) { } }
 function ctMax(d) { return Math.max(1, ...(d.cartons || []).map(c => c.no), ...d.lines.flatMap(l => Object.keys(l.cartons || {}).map(Number))); }
-function ctActive(d) { const st = ctState(d.id); const m = Math.max(ctMax(d), st.max || 1); return Math.min(Math.max(1, st.active || m), m); }
+/** Carton being filled with loose items ("مختلف"). Chosen once per delivery and kept, so it never jumps while scanning. */
+function ctActive(d) {
+  const st = ctState(d.id);
+  if (st.active > 0) return st.active;
+  const info = ctInfo(d), mix = info.list.filter(n => info.map[n].kind === 'mix');
+  st.active = mix.length ? mix[mix.length - 1] : info.list.length ? Math.max(ctMax(d), st.max || 1) + 1 : 1;
+  st.max = Math.max(st.max || 1, st.active); ctSave(d.id, st); return st.active;
+}
+/** "Full carton" scan: every sealed carton gets its own carton number (the loose-items carton stays active). */
+function ctAlloc(d) { const a = ctActive(d), st = ctState(d.id); const n = Math.max(ctMax(d), st.max || 1, a) + 1; st.max = n; ctSave(d.id, st); return n; }
+/** Names of the cartons of a delivery, from what is inside:
+ *  only one item and exactly whole Holoo cartons of it -> "کارتن پلمپ 1, 2, ..." (k whole cartons = k sealed cartons);
+ *  anything else (several items, or part of a carton) -> "کارتن مختلف 1, 2, ...". Both series are numbered separately. */
+function ctInfo(d) {
+  const nos = new Set();
+  d.lines.forEach(l => Object.entries(l.cartons || {}).forEach(([n, q]) => { if (q > 1e-6) nos.add(+n); }));
+  const list = [...nos].sort((a, b) => a - b), map = {};
+  let s = 0, m = 0;
+  list.forEach(no => {
+    const items = d.lines.filter(l => ((l.cartons || {})[no] || 0) > 1e-6).map(l => ({ l, q: l.cartons[no] }));
+    let k = 0;
+    if (items.length === 1 && items[0].l.perCarton > 0) { const r = items[0].q / items[0].l.perCarton; if (r >= 1 - 1e-6 && Math.abs(r - Math.round(r)) < 1e-6) k = Math.round(r); }
+    const note = ((d.cartons || []).find(c => c.no === no) || {}).note || '';
+    if (k) { map[no] = { no, kind: 'seal', from: s + 1, to: s + k, n: k, items, note }; s += k; }
+    else { m++; map[no] = { no, kind: 'mix', idx: m, items, note }; }
+  });
+  return { map, list, seals: s, mixes: m };
+}
+function ctNoteOf(d, no) { return ((d.cartons || []).find(c => c.no === no) || {}).note || ''; }
+function ctName(info, no, short) {
+  const c = info.map[no], p = short ? '' : 'کارتن ';
+  if (!c) return p + 'مختلف ' + fa(info.mixes + 1);
+  if (c.kind === 'seal') return p + 'پلمپ ' + fa(c.from) + (c.n > 1 ? ' تا ' + fa(c.to) : '');
+  return p + 'مختلف ' + fa(c.idx);
+}
 function fullCartonOn() { try { return sessionStorage.getItem('ab.fullct') === '1'; } catch (e) { return false; } }
 /** "27" with 12 per carton -> "۲ کارتن + ۳ عدد" */
 /** Persian digits without thousands separators (codes, dates). */
@@ -778,12 +835,17 @@ function drawPicking(d, flash) {
   const hitL = flash && flash.ok && flash.aCode ? d.lines.find(l => l.aCode === flash.aCode) : null;
   const hitQ = hitL ? ((hitL.cartons || {})[ctA] || 0) : 0;
   const ctFull = !!(hitL && hitL.perCarton > 0 && hitQ >= hitL.perCarton - 1e-6 && Math.abs(hitQ / hitL.perCarton - Math.round(hitQ / hitL.perCarton)) < 1e-6);
+  const cInfo = ctInfo(d);
+  const chipNos = cInfo.list.filter(n => cInfo.map[n].kind === 'mix' || n === ctA); if (!chipNos.includes(ctA)) chipNos.push(ctA); chipNos.sort((a, b) => a - b);
+  const sealN = cInfo.list.filter(n => cInfo.map[n].kind === 'seal' && n !== ctA).reduce((x, n) => x + cInfo.map[n].n, 0);
   const cartonBar = `<div class="ct-bar" id="ctBar"><span class="ct-lbl">${ico('box')}کارتن:</span>
-      ${Array.from({ length: ctN }, (_, i) => i + 1).map(n => { const c = (d.cartons || []).find(x => x.no === n); return `<button type="button" class="ct-chip ${n === ctA ? 'on' : ''}" data-ct="${n}" title="${c && c.note ? esc(c.note) : 'کالاهای اسکن‌شده در این کارتن ثبت می‌شوند'}">${fa(n)}<small>${ctQty(n) ? fa(ctQty(n)) : '—'}</small></button>`; }).join('')}
+      ${sealN ? `<span class="ct-chip ct-seal" title="کارتن‌های پلمپ (یک کالا، کارتن کامل)"><span class="hide-sm">کارتن </span>پلمپ<small>${fa(sealN)} کارتن</small></span>` : ''}
+      ${chipNos.map(n => { const c = cInfo.map[n]; return `<span class="ct-chipw"><button type="button" class="ct-chip ${n === ctA ? 'on' : ''}" data-ct="${n}" title="${ctNoteOf(d, n) ? esc(ctNoteOf(d, n)) : 'کالاهای اسکن‌شده در این کارتن ثبت می‌شوند'}"><span class="hide-sm">کارتن </span>${ctName(cInfo, n, true)}${ctNoteOf(d, n) ? ` ${ico('doc')}` : ''}<small>${ctQty(n) ? fa(ctQty(n)) : '—'}</small></button>${n === ctA && (chipNos.length > 1 || ctQty(n) > 0 || ctNoteOf(d, n)) ? `<button type="button" class="ct-del" id="ctDel" title="حذف این کارتن">${ico('x')}</button>` : ''}</span>`; }).join('')}
       <button type="button" class="ct-chip ct-new ${ctFull ? 'pulse' : ''}" id="ctNew" title="کارتن بعدی">${ico('plus')}<span class="hide-sm">کارتن </span>جدید</button>
+      <button type="button" class="ct-chip" id="ctNote" title="نوشتن توضیح روی کارتن انتخاب‌شده (روی برگه و برچسب چاپ می‌شود)">${ico('doc')}<span class="hide-sm">توضیح کارتن</span></button>
       <span class="grow"></span>
-      ${anyPer ? `<label class="ct-full ${fullC ? 'on' : ''}" title="هر اسکن = یک کارتن کامل (تعداد در کارتن از هلو)"><input type="checkbox" id="fullCt" ${fullC ? 'checked' : ''}><span class="hide-sm">اسکن </span>کارتن کامل</label>` : ''}
-      <button type="button" class="ct-chip" id="ctPrint" title="چاپ برگهٔ بسته‌بندی کارتن‌ها">${ico('print')}<span class="hide-sm">برگهٔ کارتن‌ها</span></button></div>`;
+      ${anyPer ? `<label class="ct-full ${fullC ? 'on' : ''}" title="هر اسکن = یک کارتن پلمپ جدا (تعداد در کارتن از هلو)"><input type="checkbox" id="fullCt" ${fullC ? 'checked' : ''}><span class="hide-sm">اسکن </span>کارتن کامل</label>` : ''}
+      <button type="button" class="ct-chip" id="ctPrint" title="چاپ برگهٔ کارتن‌ها و برچسب کارتن‌ها">${ico('print')}<span class="hide-sm">برگه و برچسب کارتن‌ها</span></button></div>`;
   const R = 19, C = 2 * Math.PI * R;
   const ring = `<svg class="ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="${R}" class="rbg"/><circle cx="24" cy="24" r="${R}" class="rfg ${t.complete ? 'full' : ''}" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - t.pct / 100)).toFixed(1)}"/></svg>`;
   const progress = `<div class="pick-prog" title="پیشرفت">${ring}<div><b class="num">${fa(t.pct)}٪</b><span class="num">${fa(t.sc)} از ${fa(t.req)} عدد</span></div></div>`;
@@ -804,7 +866,7 @@ function drawPicking(d, flash) {
     </div>
     ${cartonBar}
     <div class="scan-status">
-      ${flashHtml(ctFull ? Object.assign({}, flash, { message: flash.message + ' — کارتن ' + fa(ctA) + ' برای این کالا پر شد؛ «کارتن جدید» را بزنید' }) : flash, t.complete)}
+      ${flashHtml(ctFull ? Object.assign({}, flash, { message: flash.message + ' — ' + ctName(cInfo, ctA) + ' برای این کالا پر شد؛ «کارتن جدید» را بزنید' }) : flash, t.complete)}
       <div class="pick-side">${progress}${pending ? `<span class="qbadge">${ico('alert')}${fa(pending)} در صف ارسال</span>` : ''}${finishBtn}</div>
     </div>
   </div>` : '') + `
@@ -827,7 +889,7 @@ function drawPicking(d, flash) {
         <td class="num muted hide-sm rowno">${fa(d.lines.indexOf(l) + 1)}</td>
         <td class="item"><div class="iname">${esc(l.name)}${removed ? ' <span class="badge b-err">از فاکتور حذف شده؛ برگردانید</span>' : ''}</div>
           <div class="isub"><span class="ltr icode">${esc(l.code)}</span>${l.samt ? `<span class="isamt" title="کد صمت">صمت: <span class="ltr">${esc(l.samt)}</span></span>` : ''}${l.loc ? `<span class="iloc">${ico('pin')}${esc(l.loc)}</span>` : ''}${multiWh || other ? whTag(l.whName || ('انبار ' + lw), myWhs().length ? !other : undefined) : ''}</div>
-          ${Object.keys(l.cartons || {}).some(k => l.cartons[k] > 0) ? `<div class="ictn">${Object.entries(l.cartons).filter(([, q]) => q > 0).map(([n, q]) => `<button type="button" class="ctn-tag ${+n === ctA ? 'on' : ''}" data-mv="${esc(l.aCode)}" data-from="${n}" title="جابه‌جا کردن به کارتن دیگر"><b>${fa(q)}</b> عدد در کارتن ${fa(n)}</button>`).join('')}</div>` : ''}</td>
+          ${Object.keys(l.cartons || {}).some(k => l.cartons[k] > 0) ? `<div class="ictn">${Object.entries(l.cartons).filter(([, q]) => q > 0).map(([n, q]) => `<button type="button" class="ctn-tag ${+n === ctA ? 'on' : ''}" data-mv="${esc(l.aCode)}" data-from="${n}" title="جابه‌جا کردن به کارتن دیگر"><b>${fa(q)}</b> عدد در ${ctName(cInfo, +n)}</button>`).join('')}</div>` : ''}</td>
         <td class="qcell"><div class="qnum"><b class="num">${fa(l.scannedQty)}</b><span class="num">/ ${fa(l.reqQty)}</span> <small>${esc(l.unit || '')}</small></div><div class="qbar"><i style="width:${lp}%"></i></div>
           ${l.perCarton > 0 ? `<div class="iper" title="تعداد در کارتن (هلو): ${fa(l.perCarton)}">${inCartons(l.reqQty, l.perCarton) ? 'فاکتور: ' + inCartons(l.reqQty, l.perCarton) : 'هر کارتن ' + fa(l.perCarton)}</div>` : ''}</td>
         <td class="hide-sm">${over ? '<span class="badge b-err">اضافه</span>' : done ? '<span class="badge b-ok">کامل</span>' : l.scannedQty > 0 ? '<span class="badge b-warn">ناقص</span>' : '<span class="badge">مانده</span>'}</td>
@@ -841,7 +903,7 @@ function drawPicking(d, flash) {
     <span class="badge b-ok">${fa((d.scans || []).filter(x => x.result === 'ok').length)} موفق</span>
     ${(d.scans || []).some(x => !['ok', 'undo', 'refresh'].includes(x.result)) ? `<span class="badge b-err">${fa(d.scans.filter(x => !['ok', 'undo', 'refresh'].includes(x.result)).length)} رد شده</span>` : ''}
     <span class="grow"></span><span class="muted small">${logOpen() ? 'بستن' : 'نمایش'}</span></summary>
-    <div class="log">${logHtml(d.scans)}</div></details>`;
+    <div class="log">${logHtml(d.scans, cInfo)}</div></details>`;
 
   $('#logBox').ontoggle = () => { try { sessionStorage.setItem('ab.log', $('#logBox').open ? '1' : '0'); } catch (e) { } const m = $('#logBox summary .small'); if (m) m.textContent = $('#logBox').open ? 'بستن' : 'نمایش'; };
   $$('.qty-step [data-q]').forEach(b => b.onclick = () => { const q = $('#qty'); q.value = Math.max(1, (+q.value || 1) + +b.dataset.q); q.classList.toggle('many', +q.value > 1); focusScan(); });
@@ -857,7 +919,7 @@ function drawPicking(d, flash) {
   if (!editable) return;
   const scan = $('#scan');
   scan.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); const v = scan.value.trim(); scan.value = ''; if (v) enqueueScan({ barcode: v, qty: +$('#qty').value || 1, carton: ctActive(d), fullCarton: fullCartonOn() }); }
+    if (e.key === 'Enter') { e.preventDefault(); const v = scan.value.trim(); scan.value = ''; if (v) enqueueScan({ barcode: v, qty: +$('#qty').value || 1, carton: fullCartonOn() ? ctAlloc(d) : ctActive(d), fullCarton: fullCartonOn() }); }
   });
   const needNet = () => {
     const n = qGet(d.id).length;
@@ -878,13 +940,47 @@ function drawPicking(d, flash) {
     if (needNet()) return;
     try { const nd = await api(`/api/delivery/${d.id}/undo`, { body: { aCode: b.dataset.undo, qty: 1, carton: ctActive(d) } }); drawPicking(nd, { ok: true, message: 'یک عدد کم شد' }); } catch (e) { showFlash(false, e.message); }
   });
-  $$('[data-man]').forEach(b => b.onclick = () => enqueueScan({ aCode: b.dataset.man, qty: +$('#qty').value || 1, carton: ctActive(d), fullCarton: fullCartonOn() }));
+  $$('[data-man]').forEach(b => b.onclick = () => enqueueScan({ aCode: b.dataset.man, qty: +$('#qty').value || 1, carton: fullCartonOn() ? ctAlloc(d) : ctActive(d), fullCarton: fullCartonOn() }));
   // cartons
   $$('#ctBar [data-ct]').forEach(b => b.onclick = () => { const st = ctState(d.id); st.active = +b.dataset.ct; st.max = Math.max(st.max || 1, ctMax(d)); ctSave(d.id, st); drawPicking(pickState.d); focusScan(); });
   $('#ctNew').onclick = () => {
-    const st = ctState(d.id); const m = Math.max(ctMax(d), st.max || 1);
-    if (ctQty(m) === 0 && m === ctActive(d)) { toast('کارتن ' + fa(m) + ' هنوز خالی است'); return focusScan(); }
-    st.max = m + 1; st.active = m + 1; ctSave(d.id, st); drawPicking(pickState.d, { ok: true, message: 'کارتن ' + fa(m + 1) + ' شروع شد؛ کالاهای بعدی در این کارتن ثبت می‌شوند' }); focusScan();
+    if (ctQty(ctA) === 0) { toast(ctName(cInfo, ctA) + ' هنوز خالی است'); return focusScan(); }
+    const st = ctState(d.id); const m = Math.max(ctMax(d), st.max || 1, ctA);
+    st.max = m + 1; st.active = m + 1; ctSave(d.id, st); drawPicking(pickState.d, { ok: true, message: ctName(cInfo, -1) + ' شروع شد؛ کالاهای بعدی در این کارتن ثبت می‌شوند' }); focusScan();
+  };
+  // remove the selected (mixed) carton: an empty one simply goes; items in it are first moved to a carton the user picks
+  if ($('#ctDel')) $('#ctDel').onclick = () => {
+    const no = ctA, others = chipNos.filter(n => n !== no && ctQty(n) > 0).concat(cInfo.list.filter(n => cInfo.map[n].kind === 'seal' && n !== no));
+    const drop = async () => {
+      if (ctNoteOf(d, no)) { try { await api(`/api/delivery/${d.id}/carton-note`, { body: { no, note: '' } }); } catch (e) { } }
+      const st = ctState(d.id);
+      const rest = chipNos.filter(n => n !== no && ctQty(n) > 0);
+      st.active = rest.length ? rest[rest.length - 1] : 0; st.max = Math.max(1, ...cInfo.list.filter(n => n !== no)); ctSave(d.id, st);
+    };
+    if (!ctQty(no)) { drop().then(async () => { let nd = pickState.d; try { nd = await api('/api/delivery/' + d.id); } catch (e) { } drawPicking(nd, { ok: true, message: ctName(cInfo, no) + ' حذف شد' }); focusScan(); }); return; }
+    if (needNet()) return;
+    if (!others.length) { toast('این تنها کارتن است؛ اول «کارتن جدید» را بزنید و بعد این کارتن را حذف کنید تا کالاهایش به آن منتقل شود', 7000); return; }
+    const items = d.lines.filter(l => ((l.cartons || {})[no] || 0) > 0);
+    modal(`<h2>حذف ${ctName(cInfo, no)}</h2>
+      <p>این کارتن ${fa(items.length)} قلم کالا دارد: ${items.map(l => esc(l.name) + ' × ' + fa(l.cartons[no])).join('، ')}. کالاها به کدام کارتن منتقل شوند؟</p>
+      <select id="cdTo">${others.map(n => `<option value="${n}">${ctName(cInfo, n)}</option>`).join('')}</select>
+      <p class="err small" id="cdErr"></p>
+      <div class="modal-actions"><button class="danger" id="cdOk">${ico('x')}انتقال کالاها و حذف کارتن</button><button class="sec" onclick="closeModal()">انصراف</button></div>`);
+    $('#cdOk').onclick = async () => {
+      const to = +$('#cdTo').value; let nd = null;
+      try { for (const l of items) nd = await api(`/api/delivery/${d.id}/carton-move`, { body: { aCode: l.aCode, from: no, to, qty: l.cartons[no] } }); }
+      catch (e) { $('#cdErr').textContent = e.message; return; }
+      await drop(); const st = ctState(d.id); st.active = to; ctSave(d.id, st);
+      closeModal(); drawPicking(nd || pickState.d, { ok: true, message: ctName(cInfo, no) + ' حذف شد و کالاهایش به ' + ctName(cInfo, to) + ' رفت' }); focusScan();
+    };
+  };
+  $('#ctNote').onclick = () => {
+    if (needNet()) return;
+    const no = ctA;
+    modal(`<h2>توضیح ${ctName(cInfo, no)}</h2><p class="small muted">روی برگهٔ کارتن‌ها و برچسب همین کارتن چاپ می‌شود.</p>
+      <input id="cnT" maxlength="80" value="${esc(ctNoteOf(d, no))}" placeholder="مثلاً: شکستنی، وزن ۱۲ کیلو، مقصد شعبهٔ ۲">
+      <div class="modal-actions"><button id="cnOk">ذخیره</button><button class="sec" onclick="closeModal()">انصراف</button></div>`);
+    $('#cnOk').onclick = async () => { try { const nd = await api(`/api/delivery/${d.id}/carton-note`, { body: { no, note: $('#cnT').value } }); closeModal(); drawPicking(nd, { ok: true, message: 'توضیح ' + ctName(cInfo, no) + ' ذخیره شد' }); } catch (e) { toast(e.message); } };
   };
   if ($('#fullCt')) $('#fullCt').onchange = () => { try { sessionStorage.setItem('ab.fullct', $('#fullCt').checked ? '1' : '0'); } catch (e) { } drawPicking(pickState.d); focusScan(); };
   $('#ctPrint').onclick = () => { if (needNet()) return; location.hash = '#/packing/' + d.id; };
@@ -922,12 +1018,12 @@ function showFlash(ok, msg) {
   f.className = 'flash ' + (ok ? 'ok' : 'err'); f.innerHTML = ico(ok ? 'check' : 'x') + esc(msg);
   if (ok) beepOk(); else beepErr();
 }
-function logHtml(scans) {
+function logHtml(scans, cInfo) {
   if (!scans || !scans.length) return emptyBox('هنوز اسکنی ثبت نشده.', 'scan');
   return scans.map(s => {
     if (s.result === 'move' && s.qty < 0) return '';   // a move is two rows; show it once
     const cls = s.result === 'ok' ? 'ok' : (s.result === 'undo' || s.result === 'refresh' || s.result === 'move') ? 'neutral' : 'bad';
-    const ct = s.carton > 1 || (s.result === 'ok' && s.carton) ? ` <span class="ctn-mini">کارتن ${fa(s.carton || 1)}</span>` : '';
+    const ct = s.carton > 1 || (s.result === 'ok' && s.carton) ? ` <span class="ctn-mini">${cInfo ? ctName(cInfo, s.carton || 1) : 'کارتن ' + fa(s.carton || 1)}</span>` : '';
     const txt = s.result === 'ok' ? `<b>✓</b> ${esc(s.name)} × ${fa(s.qty)}${ct}${s.message ? ' — ' + esc(s.message) : ''}` : s.result === 'move' ? `<b>⇄</b> ${esc(s.name)} — ${esc(s.message || '')}` : `<b>${s.result === 'undo' || s.result === 'refresh' ? '↺' : '✕'}</b> ${esc(s.message || s.result)}`;
     return `<div class="${cls}"><time class="num">${fdt(s.at, 't')}</time><span class="grow">${txt}</span><span class="muted small">${esc(s.userName || '')}${s.barcode ? ' · <span class="ltr">' + esc(s.barcode) + '</span>' : ''}</span></div>`;
   }).join('');
@@ -943,7 +1039,7 @@ function enqueueScan(body) {
     try {
       const r = await api(`/api/delivery/${id}/scan`, { body, timeout: 10000 });
       if (!pickState || !pickState.d || pickState.d.id !== id) return;
-      if (r.scan.result === 'ambiguous') { drawPicking(r.delivery, r.scan); beepErr(); return chooseCandidate(r.delivery, r.scan, body.qty); }
+      if (r.scan.result === 'ambiguous') { drawPicking(r.delivery, r.scan); beepErr(); return chooseCandidate(r.delivery, r.scan, body); }
       const t = totals(r.delivery);
       drawPicking(r.delivery, r.scan);
       if (!r.scan.ok) beepErr(); else if (t.complete) beepDone(); else beepOk();
@@ -956,18 +1052,18 @@ function enqueueScan(body) {
 function offlineScan(body) {
   const d = pickState.d;
   const r = localScan(d, body);
-  if (r.result === 'ambiguous') { drawPicking(d, r); beepErr(); return chooseCandidate(d, r, body.qty); }
+  if (r.result === 'ambiguous') { drawPicking(d, r); beepErr(); return chooseCandidate(d, r, body); }
   drawPicking(d, r);
   if (!r.ok) beepErr(); else if (totals(d).complete) beepDone(); else beepOk();
   if (NET_OK) flushAll();
 }
-function chooseCandidate(d, scan, qty) {
+function chooseCandidate(d, scan, body) {
   modal(`<h2>کدام کالا؟</h2><p class="err small">${esc(scan.message)}</p>
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
     ${scan.candidates.map(c => `<button class="sec" style="justify-content:space-between;white-space:normal;text-align:right" data-c="${esc(c.aCode)}"><span>${esc(c.name)} <span class="muted ltr">${esc(c.code)}</span> ${whTag(c.whName)}</span><span class="num">${fa(c.scannedQty)} از ${fa(c.reqQty)}</span></button>`).join('')}
     </div>
     <div class="modal-actions"><button class="ghost" onclick="closeModal()">انصراف</button></div>`);
-  $$('#modalBox [data-c]').forEach(b => b.onclick = () => { closeModal(); enqueueScan({ aCode: b.dataset.c, qty }); });
+  $$('#modalBox [data-c]').forEach(b => b.onclick = () => { closeModal(); enqueueScan({ aCode: b.dataset.c, qty: body.qty, carton: body.carton, fullCarton: body.fullCarton }); });
 }
 
 function finishDialog(d) {
@@ -1065,11 +1161,12 @@ function confirmInline(b) {
 function cartonMoveDialog(d, aCode, from) {
   const l = d.lines.find(x => x.aCode === aCode); if (!l) return;
   const have = (l.cartons || {})[from] || 0;
-  const max = Math.max(ctMax(d), ctState(d.id).max || 1);
+  const max = Math.max(ctMax(d), ctState(d.id).max || 1), info = ctInfo(d);
+  const targets = info.list.filter(n => n !== from).map(n => `<option value="${n}">${ctName(info, n)}</option>`).join('') + `<option value="${max + 1}">${ctName(info, -1)} (جدید)</option>`;
   modal(`<h2>جابه‌جا کردن بین کارتن‌ها</h2>
-    <p><b>${esc(l.name)}</b> — در کارتن ${fa(from)}: <b class="num">${fa(have)}</b> عدد</p>
+    <p><b>${esc(l.name)}</b> — در ${ctName(info, from)}: <b class="num">${fa(have)}</b> عدد</p>
     <div class="row"><div class="grow"><label for="mvQ">تعداد</label><input id="mvQ" type="number" min="1" max="${have}" value="${have}"></div>
-      <div class="grow"><label for="mvTo">به کارتن</label><select id="mvTo">${Array.from({ length: max + 1 }, (_, i) => i + 1).filter(n => n !== from).map(n => `<option value="${n}">${n > max ? 'کارتن جدید (' + fa(n) + ')' : 'کارتن ' + fa(n)}</option>`).join('')}</select></div></div>
+      <div class="grow"><label for="mvTo">به کارتن</label><select id="mvTo">${targets}</select></div></div>
     <p class="err small" id="mvErr"></p>
     <div class="modal-actions"><button id="mvOk">${ico('swap')}جابه‌جا کن</button><button class="sec" onclick="closeModal()">انصراف</button></div>`);
   $('#mvOk').onclick = async () => {
@@ -1078,56 +1175,153 @@ function cartonMoveDialog(d, aCode, from) {
       const nd = await api(`/api/delivery/${d.id}/carton-move`, { body: { aCode, from, to, qty: q } });
       const st = ctState(d.id); st.max = Math.max(st.max || 1, to); ctSave(d.id, st);
       closeModal(); toast('جابه‌جا شد');
-      if (nd.status === 'picking') drawPicking(nd, { ok: true, message: `${l.name}: ${fa(q)} عدد از کارتن ${fa(from)} به کارتن ${fa(to)} رفت` }); else drawDone(nd);
+      if (nd.status === 'picking') drawPicking(nd, { ok: true, message: `${l.name}: ${fa(q)} عدد جابه‌جا شد` }); else drawDone(nd);
     } catch (e) { $('#mvErr').textContent = e.message; }
   };
 }
 function cartonsCard(d) {
-  const cs = d.cartons || [];
-  if (!cs.length || (cs.length === 1 && !cs[0].note && d.status !== 'done')) return '';
-  return `<div class="card"><div class="card-head"><h2>${ico('box')} کارتن‌ها</h2><span class="badge b-info">${fa(cs.length)} کارتن</span><span class="grow"></span>
-      <a href="#/packing/${d.id}"><button class="sec sm">${ico('print')}چاپ برگهٔ بسته‌بندی</button></a></div>
+  const info = ctInfo(d);
+  if (!info.list.length) return '';
+  const ord = ctOrder(info);
+  return `<div class="card"><div class="card-head"><h2>${ico('box')} کارتن‌ها</h2>${info.seals ? `<span class="badge b-ok">${fa(info.seals)} پلمپ</span>` : ''}${info.mixes ? `<span class="badge b-info">${fa(info.mixes)} مختلف</span>` : ''}<span class="grow"></span>
+      <a href="#/packing/${d.id}"><button class="sec sm">${ico('print')}برگه و برچسب کارتن‌ها</button></a></div>
     <div class="table-wrap"><table class="nosort"><thead><tr><th>کارتن</th><th>اقلام</th><th>تعداد</th><th>توضیح</th><th class="hide-sm">کد ردگیری</th></tr></thead><tbody>
-    ${cs.map(c => `<tr><td class="strong">${fa(c.no)} از ${fa(cs.length)}</td><td class="small">${d.lines.filter(l => (l.cartons || {})[c.no] > 0).map(l => esc(l.name) + ' × ' + fa(l.cartons[c.no])).join('، ')}</td>
-      <td class="num">${fa(c.qty)}</td><td><button class="ghost sm" data-cn="${c.no}">${c.note ? esc(c.note) : '<span class="muted">+ توضیح</span>'}</button></td><td class="hide-sm"><span class="ltr small">AB${d.id}-${c.no}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+    ${ord.map(c => `<tr><td class="strong">${ctName(info, c.no)}</td><td class="small">${c.items.map(x => esc(x.l.name) + ' × ' + fa(x.q)).join('، ')}</td>
+      <td class="num">${fa(c.items.reduce((s, x) => s + x.q, 0))}</td><td><button class="ghost sm" data-cn="${c.no}">${c.note ? esc(c.note) : '<span class="muted">+ توضیح</span>'}</button></td><td class="hide-sm"><span class="ltr small">AB${d.id}-${c.no}</span></td></tr>`).join('')}</tbody></table></div></div>`;
 }
+/** Sealed cartons first, then mixed ones. */
+function ctOrder(info) { return info.list.map(n => info.map[n]).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'seal' ? -1 : 1) || a.no - b.no); }
 function bindCartonsCard(d, redraw) {
   $$('[data-cn]').forEach(b => b.onclick = () => {
     const no = +b.dataset.cn, c = (d.cartons || []).find(x => x.no === no) || {};
-    modal(`<h2>توضیح کارتن ${fa(no)}</h2><input id="cnT" maxlength="80" value="${esc(c.note || '')}" placeholder="مثلاً: شکستنی، وزن ۱۲ کیلو، مقصد شعبه ۲">
+    modal(`<h2>توضیح ${ctName(ctInfo(d), no)}</h2><input id="cnT" maxlength="80" value="${esc(c.note || '')}" placeholder="مثلاً: شکستنی، وزن ۱۲ کیلو، مقصد شعبه ۲">
       <div class="modal-actions"><button id="cnOk">ذخیره</button><button class="sec" onclick="closeModal()">انصراف</button></div>`);
     $('#cnOk').onclick = async () => { try { const nd = await api(`/api/delivery/${d.id}/carton-note`, { body: { no, note: $('#cnT').value } }); closeModal(); redraw(nd); } catch (e) { toast(e.message); } };
   });
 }
 
-/** One packing slip per carton: what is inside, which invoice/customer, "carton 2 of 5", and a tracking barcode. */
+/** Cartons of a delivery: one combined sheet (all cartons on one page) and carton labels 100×50 mm. */
 async function pagePacking(id) {
   loading();
   let d, ps = {};
   try { [d, ps] = await Promise.all([api('/api/delivery/' + id), api('/api/print-settings').catch(() => ({}))]); } catch (e) { return failView(e); }
-  const size = (() => { try { return localStorage.getItem('ab.packsize') || '100x150'; } catch (e) { return '100x150'; } })();
-  const cs = (d.cartons || []).length ? d.cartons : [{ no: 1, note: '', qty: d.lines.reduce((s, l) => s + l.scannedQty, 0) }];
-  const N = cs.length;
-  const items = no => d.lines.map(l => ({ l, q: N === 1 && !(d.cartons || []).length ? l.scannedQty : ((l.cartons || {})[no] || 0) })).filter(x => x.q > 0);
+  const get = (k, v) => { try { return localStorage.getItem(k) || v; } catch (e) { return v; } };
+  const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+  const mode = get('ab.packmode', 'sheet'), paper = get('ab.packpaper', 'A4'), filt = get('ab.packfilt', 'all'), orient = get('ab.packorient', 'portrait');
+  // picked without choosing cartons: everything is in carton 1
+  if (!d.lines.some(l => Object.values(l.cartons || {}).some(q => q > 0))) d.lines.forEach(l => { if (l.scannedQty > 0) l.cartons = { 1: l.scannedQty }; });
+  const info = ctInfo(d), ord = ctOrder(info), total = info.seals + info.mixes;
+  // company brand: logo (the one set in settings, otherwise the Doostan mark) + DOOSTAN + the company name
+  const logo = ps.printLogo ? esc(ps.printLogo) : 'img/doostan-mark.png', coName = ps.printCompany || '';
+  const brand = `<img src="${logo}" alt=""><b class="en">DOOSTAN</b>${coName ? `<span>${esc(coName)}</span>` : ''}`;
+  const date = fdt(d.doneAt || d.startedAt, 'd');
+  const qtyOf = c => c.items.reduce((s, x) => s + x.q, 0);
+  let body;
+  if (mode === 'sheet') {
+    const sealRows = ord.filter(c => c.kind === 'seal'), mixRows = ord.filter(c => c.kind === 'mix');
+    let row = 0;
+    const tr = c => c.kind === 'seal'
+      ? `<tr><td class="num">${fa(++row)}</td><td class="strong">${ctName(info, c.no)}</td><td>${esc(c.items[0].l.name)}</td><td><span class="ltr pk-c">${esc(c.items[0].l.code)}</span></td>
+          <td class="num strong">${c.n > 1 ? `${fa(c.n)} × ${fa(c.items[0].l.perCarton)} = ${fa(c.items[0].q)}` : fa(c.items[0].q)}</td><td>${esc(c.note)}</td><td><span class="ltr pk-c">AB${d.id}-${c.no}</span></td></tr>`
+      : c.items.map((x, i) => `<tr class="${i ? 'cont' : ''}">${i ? '' : `<td class="num" rowspan="${c.items.length}">${fa(++row)}</td><td class="strong" rowspan="${c.items.length}">${ctName(info, c.no)}</td>`}
+          <td>${esc(x.l.name)}</td><td><span class="ltr pk-c">${esc(x.l.code)}</span></td><td class="num strong">${fa(x.q)}</td>
+          ${i ? '' : `<td rowspan="${c.items.length}">${esc(c.note)}</td><td rowspan="${c.items.length}"><span class="ltr pk-c">AB${d.id}-${c.no}</span></td>`}</tr>`).join('');
+    const sumQ = ord.reduce((s, c) => s + qtyOf(c), 0);
+    body = `<div class="pksheet pk-${paper} pk-${orient}">
+      <header class="pks-head">
+        <div class="pks-brand"><img src="${logo}" alt=""><div><b class="en">DOOSTAN</b>${coName ? `<span>${esc(coName)}</span>` : ''}</div></div>
+        <div class="pks-title"><h2>برگهٔ کارتن‌ها</h2><span class="sub">فهرست بسته‌بندی کالا</span></div>
+        <div class="pks-doc"><div><span>${kindName(d.docKind)}</span><b class="num">${faD(d.facCodeC)}</b></div><div><span>تاریخ</span><b class="num">${date}</b></div><div><span>شمارهٔ تحویل</span><b class="num">${faD(d.id)}</b></div></div>
+      </header>
+      <div class="pks-bar">
+        <div class="pks-party"><span>${partyLabel(d.docKind)}</span><b>${esc(d.custName || '')}</b></div>
+        <div class="pks-party"><span>جمع‌آوری</span><b>${esc(d.startedBy || '')}</b></div>
+        <div class="pks-stats"><div class="all"><b class="num">${fa(info.seals)}</b><span>کارتن پلمپ</span></div><div class="mix"><b class="num">${fa(info.mixes)}</b><span>کارتن مختلف</span></div><div><b class="num">${fa(sumQ)}</b><span>تعداد کالا</span></div></div>
+      </div>
+      <table class="nosort pks-t"><thead><tr><th>#</th><th>کارتن</th><th>کالا</th><th>کد کالا</th><th>تعداد</th><th>توضیح</th><th>کد ردگیری</th></tr></thead><tbody>
+        ${sealRows.length ? `<tr class="grp seal"><td colspan="7">کارتن‌های پلمپ <small>${fa(info.seals)} کارتن — هر کارتن یک کالا، کامل</small></td></tr>` + sealRows.map(tr).join('') : ''}
+        ${mixRows.length ? `<tr class="grp mix"><td colspan="7">کارتن‌های مختلف <small>${fa(info.mixes)} کارتن — چند کالا یا کمتر از یک کارتن</small></td></tr>` + mixRows.map(tr).join('') : ''}
+        ${ord.length ? '' : '<tr><td colspan="7" class="muted">هنوز کالایی جمع‌آوری نشده</td></tr>'}
+      </tbody><tfoot><tr><td colspan="4">جمع کل</td><td class="num">${fa(sumQ)}</td><td colspan="2">${fa(total)} کارتن</td></tr></tfoot></table>
+      <p class="pks-legend">«کد ردگیری» همان بارکد روی برچسب هر کارتن است؛ مثلاً <span class="ltr">AB${d.id}-${ord.length ? ord[0].no : 1}</span> یعنی تحویل شمارهٔ ${fa(d.id)}، کارتن ردیف ${fa(ord.length ? ord[0].no : 1)}. با اسکن یا تایپ آن در انباربوک، صفحهٔ «تحویل‌ها و رسیدها» بخش «ردگیری»، معلوم می‌شود کارتن مال کدام فاکتور و مشتری است و چه چیزهایی داخلش رفته.</p>
+      <div class="pks-sign"><div><span>جمع‌آوری‌کننده</span></div><div><span>کنترل انبار</span></div><div><span>تحویل‌گیرنده</span></div></div>
+      <footer class="pks-foot"><span>انباربوک · BokerNet</span><span class="num">چاپ: ${fdt(new Date().toISOString())}</span></footer>
+    </div>`;
+  } else {
+    const labels = [];
+    ord.forEach(c => {
+      if (filt !== 'all' && filt !== c.kind) return;
+      if (c.kind === 'seal') for (let i = c.from; i <= c.to; i++) labels.push({ c, no: 'پلمپ', n: i, of: info.seals });
+      else labels.push({ c, no: 'مختلف', n: c.idx, of: info.mixes });
+    });
+    const one = x => {
+      const c = x.c, it = c.items[0];
+      const main = c.kind === 'seal'
+        ? `<div class="ctl-name" data-fit="20,7">${esc(it.l.name)}</div>
+           <div class="ctl-sub" data-fit="16,7"><b>${fa(it.l.perCarton)} عدد</b><span class="ltr">${esc(it.l.code)}</span></div>`
+        : `<div class="ctl-items" data-fit="16,5">${c.items.map(y => `<div><span>${esc(y.l.name)}</span><b class="num">${fa(y.q)}</b></div>`).join('')}</div>`;
+      return `<section class="ctl ${c.kind} fitbox">
+        <div class="ctl-main">
+          <div class="ctl-brand">${brand}</div>
+          ${main}
+          ${c.note ? `<div class="ctl-note" data-fit="10,6">${esc(c.note)}</div>` : ''}
+          <div class="ctl-doc" data-fit="10,6">${kindName(d.docKind)} ${faD(d.facCodeC)} · ${esc(d.custName || '')} · ${date}</div>
+        </div>
+        <div class="ctl-side">
+          <div class="ctl-no"><span>کارتن ${x.no}</span><b class="num">${fa(x.n)}</b><small>از ${fa(x.of)}</small></div>
+          ${barcodeSvg('AB' + d.id + '-' + c.no)}<div class="ctl-code ltr">AB${d.id}-${c.no}</div>
+        </div></section>`;
+    };
+    body = labels.length ? `<div class="ctls">${labels.map(one).join('')}</div>` : emptyBox('کارتنی از این نوع نیست.', 'box');
+  }
   view.innerHTML = `<div class="noprint print-bar">
       <button onclick="window.print()">${ico('print')}چاپ</button>
-      <label class="check">اندازه: <select id="pk"><option value="100x150">برچسب ۱۰۰×۱۵۰</option><option value="A6">A6</option><option value="A5">A5</option></select></label>
+      <label class="check">چاپ: <select id="pkM"><option value="sheet">برگهٔ همهٔ کارتن‌ها (یک برگه)</option><option value="labels">برچسب کارتن ۱۰۰×۵۰</option></select></label>
+      ${mode === 'sheet' ? `<label class="check">کاغذ: <select id="pkP"><option value="A4">A4</option><option value="A5">A5</option></select></label>
+          <label class="check">جهت: <select id="pkO"><option value="portrait">عمودی (Portrait)</option><option value="landscape">افقی (Landscape)</option></select></label>`
+        : `<label class="check">کدام کارتن‌ها: <select id="pkF"><option value="all">همه</option><option value="seal">فقط پلمپ</option><option value="mix">فقط مختلف</option></select></label>`}
       <button class="sec" onclick="history.back()">${ico('arrow')}بازگشت</button></div>
-    <div class="packs pk-${size}">${cs.map(c => `<section class="pack">
-      <header><div class="pk-brand">${ps.printLogo ? `<img src="${esc(ps.printLogo)}" alt="">` : ''}<b>${esc(ps.printCompany || 'انباربوک')}</b></div>
-        <div class="pk-no"><span>کارتن</span><b class="num">${fa(c.no)}</b><small>از ${fa(N)}</small></div></header>
-      <div class="pk-info"><div><span>${kindName(d.docKind)}</span><b class="num">${fa(d.facCodeC)}</b></div><div><span>${partyLabel(d.docKind)}</span><b>${esc(d.custName || '')}</b></div>
-        <div><span>تاریخ</span><b class="num">${fdt(d.doneAt || d.startedAt, 'd')}</b></div><div><span>تحویل</span><b class="num">${fa(d.id)}</b></div></div>
-      ${c.note ? `<div class="pk-note">${esc(c.note)}</div>` : ''}
-      <table class="nosort"><thead><tr><th>#</th><th>کالا</th><th>تعداد</th></tr></thead><tbody>
-        ${items(c.no).map((x, i) => `<tr><td class="num">${fa(i + 1)}</td><td>${esc(x.l.name)}<div class="pk-code">${esc(x.l.code)}</div></td><td class="num strong">${fa(x.q)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">خالی</td></tr>'}
-      </tbody><tfoot><tr><td colspan="2">جمع</td><td class="num strong">${fa(items(c.no).reduce((s, x) => s + x.q, 0))}</td></tr></tfoot></table>
-      <footer>${barcodeSvg('AB' + d.id + '-' + c.no)}<span class="ltr">AB${d.id}-${c.no}</span></footer>
-    </section>`).join('')}</div>`;
-  $('#pk').value = size;
-  $('#pk').onchange = () => { try { localStorage.setItem('ab.packsize', $('#pk').value); } catch (e) { } pagePacking(id); };
+    ${body}`;
+  $('#pkM').value = mode; $('#pkM').onchange = () => { set('ab.packmode', $('#pkM').value); pagePacking(id); };
+  if ($('#pkO')) { $('#pkO').value = orient; $('#pkO').onchange = () => { set('ab.packorient', $('#pkO').value); pagePacking(id); }; }
+  if ($('#pkP')) { $('#pkP').value = paper; $('#pkP').onchange = () => { set('ab.packpaper', $('#pkP').value); pagePacking(id); }; }
+  if ($('#pkF')) { $('#pkF').value = filt; $('#pkF').onchange = () => { set('ab.packfilt', $('#pkF').value); pagePacking(id); }; }
   let st = $('#pageSize'); if (!st) { st = document.createElement('style'); st.id = 'pageSize'; document.head.appendChild(st); }
-  st.textContent = size === 'A5' ? '@page{size:A5 portrait;margin:6mm}' : size === 'A6' ? '@page{size:A6 portrait;margin:4mm}' : '@page{size:100mm 150mm;margin:3mm}';
+  st.textContent = mode === 'sheet' ? `@page{size:${paper} ${orient};margin:8mm}` : '@page{size:100mm 50mm;margin:0}';
+  if (mode !== 'sheet') whenFonts(() => fitText(view));
+}
+/** Runs after the web fonts are ready (text sizes are measured). */
+function whenFonts(fn) { try { (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(fn)); } catch (e) { fn(); } }
+/** Makes label text as big as it fits. Each [data-fit="max,min,weight"] (pt) inside a .fitbox first grows to the largest size its own width
+ *  (and line limit) allows; then all of them shrink together until nothing in the label overflows. */
+function fitText(root) {
+  $$('.fitbox', root).forEach(box => {
+    const els = $$('[data-fit]', box).map(e => { const [mx, mn, w] = e.dataset.fit.split(',').map(Number); return { e, mx, mn, w: w === 0 ? 0 : (w || 1), s: mx }; });
+    // one-line text: only its width counts (tall Persian digits would always 'overflow' a tight line); wrapped text: its line limit
+    // (Vazirmatn's glyphs reach a little below the last line box, so a third of a letter's height is allowed)
+    const fits = e => { const cs = getComputedStyle(e); if ('vert' in e.dataset) return e.scrollHeight <= e.clientHeight + 0.5;   // text standing up (date): its length is the height
+      return e.scrollWidth <= e.clientWidth + 0.5 && (cs.whiteSpace === 'nowrap' || e.scrollHeight <= e.clientHeight + parseFloat(cs.fontSize) * 0.35); };
+    els.forEach(c => {
+      c.e.style.fontSize = c.mx + 'pt'; if (fits(c.e)) return;
+      let lo = c.mn, hi = c.mx;
+      for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; c.e.style.fontSize = m + 'pt'; if (fits(c.e)) lo = m; else hi = m; }
+      c.s = lo; c.e.style.fontSize = lo + 'pt';
+    });
+    for (let k = 0; k < 80 && box.scrollHeight > box.clientHeight + 3; k++) {
+      let any = false;
+      // less important text (third number, larger = gives way first) shrinks faster than the item name
+      els.forEach(c => { if (c.w && c.s > c.mn) { c.s = Math.max(c.mn, c.s * (1 - 0.04 * c.w)); c.e.style.fontSize = c.s.toFixed(2) + 'pt'; any = true; } });
+      if (!any) break;
+    }
+    // one-line codes and DOOSTAN: spread the letters over the free width (justified look), at most data-spread x the letter size
+    $$('[data-spread]', box).forEach(e => {
+      const t = $('[data-spread-t]', e) || e;
+      t.style.setProperty('letter-spacing', '0px', 'important');
+      const r = document.createRange(); r.selectNodeContents(e);
+      const free = e.clientWidth - r.getBoundingClientRect().width - 2, n = [...t.textContent.trim()].length;
+      if (free > 0 && n > 1) t.style.setProperty('letter-spacing', Math.min(free / n, parseFloat(getComputedStyle(t).fontSize) * +e.dataset.spread).toFixed(2) + 'px', 'important');
+    });
+  });
 }
 
 function drawDone(d) {
@@ -1151,7 +1345,7 @@ function drawDone(d) {
     </tbody></table></div></div>
     ${cartonsCard(d)}
     ${d.status !== 'cancelled' ? `<div class="card"><div class="card-head"><h2>${ico('camera')} عکس‌ها</h2>${(d.photos || []).length ? `<span class="badge">${fa(d.photos.length)}</span>` : ''}</div><div id="dph"></div></div>` : ''}
-    <div class="card"><div class="card-head"><h2>سابقهٔ اسکن</h2></div><div class="log">${logHtml(d.scans)}</div></div>`;
+    <div class="card"><div class="card-head"><h2>سابقهٔ اسکن</h2></div><div class="log">${logHtml(d.scans, ctInfo(d))}</div></div>`;
   bindCartonsCard(d, nd => drawDone(nd));
   if ($('#dph')) photosBox(d, $('#dph'), can('work'), () => { });
   if ($('#delC')) $('#delC').onclick = () => {
@@ -1333,8 +1527,8 @@ function pageHelp() {
     <dl class="faq">
       <dt>بارکدخوان خراب است؟</dt><dd>دکمهٔ «⌨ تایپ دستی» را بزنید (در گوشی: روی خود خانهٔ بارکد بزنید) و عدد زیر بارکد یا کد کالا را تایپ کنید و Enter بزنید.</dd>
       <dt>اشتباهی «شروع جمع‌آوری» زدم.</dt><dd>اگر هنوز اسکنی نزده‌اید، «لغو» آن را کامل پاک می‌کند. در هلو هیچ اتفاقی نمی‌افتد.</dd>
-      <dt>کالاها را در چند کارتن می‌گذارم.</dt><dd>بالای صفحهٔ اسکن، شمارهٔ کارتنی را که پر می‌کنید انتخاب کنید (۱، ۲، …) یا «کارتن جدید» را بزنید؛ هر کالای اسکن‌شده در همان کارتن ثبت می‌شود. زیر هر کالا نوشته می‌شود چند عدد در کدام کارتن است؛ با زدن روی آن می‌توانید جابه‌جا کنید. «برگهٔ کارتن‌ها» برای هر کارتن یک برگه چاپ می‌کند (فهرست داخل کارتن، شمارهٔ فاکتور و «کارتن ۲ از ۵»). در «تحویل‌ها و رسیدها» بخش ردگیری نشان می‌دهد هر کالا در کدام فاکتور و کارتن رفته است.</dd>
-      <dt>اسکن کارتن کامل یعنی چه؟</dt><dd>اگر «تعداد در کارتن» در هلو تعریف شده باشد، با روشن کردن «اسکن کارتن کامل» هر اسکن به اندازهٔ یک کارتن کامل شمرده می‌شود (مثلاً ۱۲ عدد). در انبارگردانی هم همین گزینه هست.</dd>
+      <dt>کالاها را در چند کارتن می‌گذارم.</dt><dd>کارتن‌ها دو نوع‌اند و جدا شماره می‌خورند: <b>کارتن پلمپ</b> (فقط یک کالا، به اندازهٔ کامل «تعداد در کارتن» هلو) و <b>کارتن مختلف</b> (چند کالا با هم یا کمتر از یک کارتن پلمپ). نوع و شماره را خود انباربوک از محتوای کارتن تعیین می‌کند. برای کارتن پلمپ «اسکن کارتن کامل» را روشن کنید و بارکد را بزنید؛ هر اسکن یک کارتن پلمپ جدا می‌شود. برای کارتن مختلف، کالاها را معمولی اسکن کنید و با «کارتن جدید» کارتن مختلف بعدی را شروع کنید. زیر هر کالا نوشته می‌شود چند عدد در کدام کارتن است؛ با زدن روی آن می‌توانید جابه‌جا کنید. «برگه و برچسب کارتن‌ها» یک برگهٔ تجمیعی از همهٔ کارتن‌ها (A4 یا A5) و برچسب ۱۰۰×۵۰ برای روی کارتن‌ها چاپ می‌کند.</dd>
+      <dt>اسکن کارتن کامل یعنی چه؟</dt><dd>اگر «تعداد در کارتن» در هلو تعریف شده باشد، با روشن کردن «اسکن کارتن کامل» هر اسکن یک کارتن پلمپ کامل شمرده می‌شود (مثلاً ۱۲ عدد) و شمارهٔ پلمپ جدا می‌گیرد. در انبارگردانی هم همین گزینه هست (آنجا فقط تعداد را حساب می‌کند).</dd>
       <dt>عکس بارنامه را کجا بگذارم؟</dt><dd>در پنجرهٔ «ثبت تحویل» بخش عکس‌ها: «افزودن عکس» را بزنید (روی گوشی دوربین باز می‌شود). بعداً هم در صفحهٔ همان تحویل می‌شود عکس اضافه کرد.</dd>
       <dt>با گوشی کار می‌کنم و بارکدخوان ندارم.</dt><dd>دکمهٔ «📷 دوربین» کنار خانهٔ بارکد را بزنید. اگر دوربین زنده باز شد، بارکد را افقی داخل کادر بگیرید؛ هر کالا خودکار خوانده و ثبت می‌شود و پشت سر هم می‌توانید اسکن کنید. اگر به‌جای آن دوربین عکاسی باز شد، از بارکد (افقی، نزدیک و واضح) عکس بگیرید. برای فعال شدن دوربین زنده در Chrome اندروید، تنظیم پایین را یک بار روی گوشی انجام دهید.</dd>
       <dt>فعال کردن دوربین زنده در Chrome اندروید</dt><dd>در Chrome گوشی آدرس <span class="ltr">chrome://flags/#unsafely-treat-insecure-origin-as-secure</span> را باز کنید، در کادر آن <span class="ltr">${esc(location.origin)}</span> را بنویسید، گزینه را روی Enabled بگذارید و Relaunch را بزنید. (بعد از راه‌اندازی HTTPS این کار لازم نیست.)</dd>
@@ -1372,7 +1566,7 @@ async function pageDeliveries() {
       const rows = await api(`/api/cartons/find?q=${encodeURIComponent(q)}&days=${$('#cdy').value}`);
       $('#clist').innerHTML = rows.length ? `<table><thead><tr><th>تحویل</th><th>سند</th><th>طرف حساب</th><th>کالا</th><th>کارتن</th><th>تعداد</th><th class="hide-sm">زمان</th></tr></thead><tbody>
         ${rows.map(r => `<tr class="click" data-id="${r.deliveryId}"><td class="num strong">${fa(r.deliveryId)}</td><td>${kindName(r.docKind)} <span class="num">${fa(r.facCodeC)}</span>${r.status === 'picking' ? ' <span class="badge b-warn">در حال انجام</span>' : ''}</td><td>${esc(r.custName || '')}</td>
-          <td>${esc(r.name)} <span class="ltr muted small">${esc(r.code)}</span></td><td class="strong">کارتن ${fa(r.carton)}</td><td class="num">${fa(r.qty)}</td><td class="hide-sm num">${fdt(r.at)}</td></tr>`).join('')}</tbody></table>`
+          <td>${esc(r.name)} <span class="ltr muted small">${esc(r.code)}</span></td><td class="strong"><span class="ltr">AB${r.deliveryId}-${r.carton}</span></td><td class="num">${fa(r.qty)}</td><td class="hide-sm num">${fdt(r.at)}</td></tr>`).join('')}</tbody></table>`
         : emptyBox('در این بازه پیدا نشد.', 'search');
       $$('#clist tr.click').forEach(tr => tr.onclick = () => location.hash = '#/delivery/' + tr.dataset.id);
     } catch (e) { $('#clist').innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
@@ -1770,10 +1964,12 @@ function addLabels(items) {
   items.forEach(a => { const e = l.find(x => x.aCode === a.aCode); if (e) { e.n += 1; if (a.samt) e.samt = a.samt; } else l.push({ aCode: a.aCode, code: a.code, name: a.name, bc: labelValue(a), wh: a.whName || '', loc: a.loc || '', samt: a.samt || '', n: 1 }); });
   setLabels(l); toast(`${fa(items.length)} کالا به فهرست برچسب اضافه شد`);
 }
-const LABEL_SIZES = { '50x25': [50, 25], '40x30': [40, 30], '60x40': [60, 40], '38x25': [38, 25], 'A4': [70, 37.1] };
+// [width, height] in mm. 50x35 = the company's item label (50 wide, 35 high).
+const LABEL_SIZES = { '50x35': [50, 35], '50x25': [50, 25], '40x30': [40, 30], '60x40': [60, 40], '38x25': [38, 25], '100x50': [100, 50], 'A4': [70, 37.1] };
 async function pageLabels() {
   const today = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/[^\d/]/g, '');
-  const opt = (() => { try { return Object.assign({ size: '60x40', design: 'dz', name: true, loc: false, wh: false, company: false, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true }, JSON.parse(localStorage.getItem('ab.lblopt') || '{}')); } catch (e) { return { size: '60x40', design: 'dz', name: true, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true }; } })();
+  const opt = (() => { try { return Object.assign({ size: '50x35', design: 'dz', name: true, loc: false, wh: false, company: false, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true }, JSON.parse(localStorage.getItem('ab.lblopt') || '{}')); } catch (e) { return { size: '50x35', design: 'dz', name: true, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true }; } })();
+  if (opt.v !== 4) { opt.v = 4; opt.size = '50x35'; }   // the company's item label: 50 wide x 35 high
   let lblDate = today;   // date printed on the label: today by default, can be changed for this print
   let ps = {}; try { ps = await api('/api/print-settings'); } catch (e) { }
   view.innerHTML = pageHead('چاپ برچسب بارکد', 'برای کالاهای بدون بارکد یا قفسه‌ها برچسب چاپ کنید؛ بارکد همان «کد کالا»ی هلو است و اسکن آن در انباربوک کار می‌کند.',
@@ -1782,7 +1978,8 @@ async function pageLabels() {
     <div class="card-head">
       <div class="search">${ico('search')}<input id="lq" placeholder="افزودن کالا: بارکد را اسکن کنید یا نام / کد را بنویسید و Enter"></div>
       <label class="check">اندازه: <select id="ls">
-        <option value="50x25">لیبل‌پرینتر ۵۰×۲۵ میلی‌متر</option><option value="40x30">لیبل‌پرینتر ۴۰×۳۰</option><option value="38x25">لیبل‌پرینتر ۳۸×۲۵</option><option value="60x40">لیبل‌پرینتر ۶۰×۴۰</option><option value="A4">برگهٔ A4 (۳×۸ برچسب)</option></select></label>
+        <option value="50x35">برچسب کالا ۵۰×۳۵ (عرض ۵۰، ارتفاع ۳۵)</option>
+        <option value="100x50">۱۰۰×۵۰ — عرض ۱۰۰، ارتفاع ۵۰</option><option value="50x25">لیبل‌پرینتر ۵۰×۲۵ میلی‌متر</option><option value="40x30">لیبل‌پرینتر ۴۰×۳۰</option><option value="38x25">لیبل‌پرینتر ۳۸×۲۵</option><option value="60x40">لیبل‌پرینتر ۶۰×۴۰</option><option value="A4">برگهٔ A4 (۳×۸ برچسب)</option></select></label>
       <label class="check">طرح: <select id="ld"><option value="dz">سربرگ و لوگو (نام، کد، کد صمت، بارکد)</option><option value="simple">ساده</option></select></label>
       <button class="ghost sm" id="lclr">${ico('x')}خالی کردن فهرست</button>
     </div>
@@ -1814,22 +2011,24 @@ async function pageLabels() {
   ['ls', 'ld', 'oName', 'oLoc', 'oWh', 'oCo', 'oLogo', 'oBig', 'oSamt', 'oDate'].forEach(id => $('#' + id).onchange = saveOpt);
   ['oBrand', 'oDateV'].forEach(id => $('#' + id).oninput = saveOpt);
   // design "dz": [logo] DOOSTAN / item name / big code / Samt code / barcode / code — date along the side
-  const dz = l => `<div class="blabel dz ${opt.date && lblDate ? 'has-date' : ''}">
+  // text sizes are made as big as the label allows (fitText); data-fit = largest,smallest size in pt
+  // like the company's sample label: [logo] DOOSTAN / item name / big code / Samt code / barcode / code, date standing along the right edge
+  const dz = l => `<div class="blabel dz fitbox ${opt.date && lblDate ? 'has-date' : ''}">
+      ${opt.date && lblDate ? `<div class="dz-date" data-fit="11,7,0" data-vert>${faD(lblDate)}</div>` : ''}
       <div class="dz-main">
-        ${opt.logo || opt.brand ? `<div class="dz-head">${opt.logo ? '<img src="img/doostan-mark.png" alt="">' : ''}${opt.brand ? `<b>${esc(opt.brand)}</b>` : ''}</div>` : ''}
-        <div class="dz-name">${esc(l.name)}</div>
-        ${opt.big ? `<div class="dz-big">${faD(l.bc || l.code)}</div>` : ''}
-        ${opt.samt && l.samt ? `<div class="dz-samt">${faD(l.samt)}</div>` : ''}
+        ${opt.logo || opt.brand ? `<div class="dz-head" data-fit="20,9,0.8" data-spread="0.22"><span class="dz-brand">${opt.logo ? '<img src="img/doostan-mark.png" alt="">' : ''}${opt.brand ? `<b data-spread-t>${esc(opt.brand)}</b>` : ''}</span></div>` : ''}
+        <div class="dz-name" data-fit="18,8,0.3">${esc(l.name)}</div>
+        ${opt.big ? `<div class="dz-big" data-fit="24,10,1.1">${faD(l.bc || l.code)}</div>` : ''}
+        ${opt.samt && l.samt ? `<div class="dz-samt" data-fit="15,8,0.8">${faD(l.samt)}</div>` : ''}
         ${l.bc ? barcodeSvg(l.bc) : '<div class="l-nobc">این کد قابل چاپ به‌صورت بارکد نیست</div>'}
-        <div class="dz-code ltr">${esc(l.bc || l.code)}</div>
+        <div class="dz-code ltr" data-fit="18,8,1" data-spread="0.18">${esc(l.bc || l.code)}</div>
       </div>
-      ${opt.date && lblDate ? `<div class="dz-date">${faD(lblDate)}</div>` : ''}
     </div>`;
-  const one = l => opt.design === 'dz' ? dz(l) : `<div class="blabel">
-      ${opt.company && ps.printCompany ? `<div class="l-co">${esc(ps.printCompany)}</div>` : ''}
-      ${opt.name ? `<div class="l-name">${esc(l.name)}</div>` : ''}
+  const one = l => opt.design === 'dz' ? dz(l) : `<div class="blabel fitbox">
+      ${opt.company && ps.printCompany ? `<div class="l-co" data-fit="12,5">${esc(ps.printCompany)}</div>` : ''}
+      ${opt.name ? `<div class="l-name" data-fit="16,5.5">${esc(l.name)}</div>` : ''}
       ${l.bc ? barcodeSvg(l.bc) : '<div class="l-nobc">این کد قابل چاپ به‌صورت بارکد نیست</div>'}
-      <div class="l-code"><span class="ltr">${esc(l.bc || l.code)}</span>${opt.wh && l.wh ? ' · ' + esc(l.wh) : ''}${opt.loc && l.loc ? ' · ' + esc(l.loc) : ''}</div>
+      <div class="l-code" data-fit="16,6"><span class="ltr">${esc(l.bc || l.code)}</span>${opt.wh && l.wh ? ' · ' + esc(l.wh) : ''}${opt.loc && l.loc ? ' · ' + esc(l.loc) : ''}</div>
     </div>`;
   function draw() {
     const l = getLabels();
@@ -1842,10 +2041,21 @@ async function pageLabels() {
       : emptyBox('فهرست خالی است. از بالا کالا را اسکن یا جستجو کنید، یا از «موجودی انبار» گزینهٔ «برچسب برای این فهرست» / «چاپ برچسب» را بزنید.', 'barcode');
     $$('#llist [data-n]').forEach(inp => inp.onchange = () => { const ll = getLabels(); ll[+inp.dataset.n].n = Math.max(0, Math.min(999, +inp.value || 0)); setLabels(ll); draw(); });
     $$('#llist [data-rm]').forEach(b => b.onclick = () => { const ll = getLabels(); ll.splice(+b.dataset.rm, 1); setLabels(ll); draw(); });
-    const [w, h] = LABEL_SIZES[opt.size] || LABEL_SIZES['50x25'];
-    const html = l.flatMap(x => Array.from({ length: x.n || 0 }, () => one(x))).join('');
-    $('#lprev').innerHTML = `<div class="lsheet prev ${opt.size === 'A4' ? 'a4' : 'roll'}" style="--lw:${w}mm;--lh:${h}mm">${html || '<span class="muted small">—</span>'}</div>`;
-    $('#lprint').innerHTML = `<div class="lsheet ${opt.size === 'A4' ? 'a4' : 'roll'}" style="--lw:${w}mm;--lh:${h}mm">${html}</div>`;
+    const [w, h] = LABEL_SIZES[opt.size] || LABEL_SIZES['50x35'];
+    const cls = (opt.size === 'A4' ? 'a4' : 'roll') + (h > w ? ' por' : '');
+    // one label per item is sized first, then copied as many times as needed (same text = same sizes)
+    const items = l.filter(x => x.n > 0);
+    $('#lprev').innerHTML = `<div class="lsheet prev ${cls}" style="--lw:${w}mm;--lh:${h}mm">${items.map(one).join('') || '<span class="muted small">—</span>'}</div>`;
+    $('#lprint').innerHTML = '';
+    const token = (draw.t = (draw.t || 0) + 1);
+    whenFonts(() => {
+      if (token !== draw.t || !$('#lprev')) return;
+      fitText($('#lprev'));
+      const sized = $$('#lprev .blabel').map(e => e.outerHTML);
+      const html = items.map((x, i) => sized[i].repeat(x.n)).join('');
+      $('#lprev .lsheet').innerHTML = html || '<span class="muted small">—</span>';
+      $('#lprint').innerHTML = `<div class="lsheet ${cls}" style="--lw:${w}mm;--lh:${h}mm">${html}</div>`;
+    });
     let st = $('#pageSize'); if (!st) { st = document.createElement('style'); st.id = 'pageSize'; document.head.appendChild(st); }
     st.textContent = opt.size === 'A4' ? '@page{size:A4 portrait;margin:0}' : `@page{size:${w}mm ${h}mm;margin:0}`;
   }
@@ -2051,7 +2261,7 @@ async function pageOwner() {
     </div>
   </div>
   <p class="small muted">هر آدرس در یک خط (یا با کاما جدا). برای یک بازهٔ کامل، مثل <span class="ltr">192.168.1.0/24</span> بنویسید (یعنی 192.168.1.0 تا 192.168.1.255). اگر یک آدرس در هر دو فهرست بیفتد، «مجاز» برنده است.</p>
-  <div class="card"><div class="card-head"><h2>${ico('clock')} ورودهای اخیر (ناموفق و مسدود شده)</h2><span class="grow"></span><button class="sec" id="lgClr">پاک کردن سابقه</button><button class="sec" id="lgRl">${ico('refresh')}تازه کردن</button></div>
+  <div class="card"><div class="card-head"><h2>${ico('clock')} ورودها و تلاش‌های اخیر</h2><span class="grow"></span><button class="sec" id="lgClr">پاک کردن سابقه</button><button class="sec" id="lgRl">${ico('refresh')}تازه کردن</button></div>
     <div class="table-wrap" id="lLog" style="max-height:360px;overflow:auto"></div></div>
   <div class="card" id="dbBox2"></div>
   <div class="card" id="colBox"></div>
@@ -2061,7 +2271,8 @@ async function pageOwner() {
   holooDbCard($('#dbBox2'));
   holooColumnsCard($('#colBox'));
   updateCard($('#updBox'));
-  const resLbl = { geo: '<span class="badge">خارج از کشور مجاز</span>', fail: '<span class="badge b-warn">اشتباه</span>', blocked: '<span class="badge b-err">مسدود شد</span>', ok: '<span class="badge b-ok">ورود مالک</span>' };
+  // geo = a device outside the allowed countries was turned away (it never reached the login page)
+  const resLbl = { geo: '<span class="badge b-err">رد شد: IP خارج از کشورهای مجاز</span>', fail: '<span class="badge b-warn">رمز یا نام اشتباه</span>', blocked: '<span class="badge b-err">مسدود شد</span>', ok: '<span class="badge b-ok">ورود مالک</span>', user: '<span class="badge b-info">ورود کاربر</span>', password: '<span class="badge b-info">تغییر رمز مالک</span>' };
   let data = null;
   const listHtml = (kind) => {
     const rows = data.rules.filter(r => r.kind === kind);
@@ -2086,9 +2297,9 @@ async function pageOwner() {
     $('#mx').value = data.maxFails; $('#myIp').textContent = data.myIp;
     $('#lBlock').innerHTML = listHtml('block'); $('#lAllow').innerHTML = listHtml('allow');
     const blocked = ip => data.rules.some(r => r.kind === 'block' && r.ip === ip);
-    $('#lLog').innerHTML = data.log.length ? `<table class="nosort"><thead><tr><th>زمان</th><th>IP</th><th>نام کاربری واردشده</th><th>نتیجه</th><th></th></tr></thead><tbody>
-      ${data.log.map(l => `<tr><td class="num small">${fdt(l.at)}</td><td><span class="ltr">${esc(l.ip)}</span>${data.counters[l.ip] ? ` <span class="small muted">(${fa(data.counters[l.ip])} اشتباه پشت سر هم)</span>` : ''}</td><td class="ltr small">${esc(l.user || '')}</td><td>${resLbl[l.result] || esc(l.result)}</td>
-        <td>${l.result !== 'ok' && !blocked(l.ip) && l.ip !== data.myIp ? `<button class="sec sm" data-blk="${esc(l.ip)}">مسدود کن</button>` : ''}</td></tr>`).join('')}</tbody></table>` : emptyBox('ورود ناموفقی ثبت نشده است.', 'check');
+    $('#lLog').innerHTML = data.log.length ? `<table class="nosort"><thead><tr><th>زمان</th><th>IP</th><th>نام کاربری / صفحه</th><th>نتیجه</th><th></th></tr></thead><tbody>
+      ${data.log.map(l => `<tr><td class="num small">${fdt(l.at)}</td><td><span class="ltr">${esc(l.ip)}</span>${data.counters[l.ip] ? ` <span class="small muted">(${fa(data.counters[l.ip])} اشتباه پشت سر هم)</span>` : ''}</td><td class="ltr small">${l.result === 'geo' ? '<span class="muted">صفحه: </span>' : ''}${esc(l.user || '')}</td><td>${resLbl[l.result] || esc(l.result)}</td>
+        <td>${['fail', 'geo', 'blocked'].includes(l.result) && !blocked(l.ip) && l.ip !== data.myIp ? `<button class="sec sm" data-blk="${esc(l.ip)}">مسدود کن</button>` : ''}</td></tr>`).join('')}</tbody></table>` : emptyBox('ورود یا تلاشی ثبت نشده است.', 'check');
     for (const k of ['block', 'allow']) {
       const btn = $(k === 'block' ? '#unB' : '#unA');
       const upd = () => btn.disabled = !$$('.' + k + '-chk:checked').length;
@@ -2097,7 +2308,11 @@ async function pageOwner() {
     $$('[data-blk]').forEach(b => b.onclick = () => addRules('block', b.dataset.blk, 'دستی از سابقهٔ ورود'));
   }
   async function load() {
-    try { data = await api('/api/sec'); draw(); } catch (e) { $('#lLog').innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+    try {
+      data = await api('/api/sec'); draw();
+      // the first owner password is the one built into the program (the program files are public on the update site): change it
+      if (data.ownerDefault && !$('#ownWarn')) view.querySelector('.card').insertAdjacentHTML('beforebegin', `<div class="note err" id="ownWarn">${ico('alert')} رمز «مالک سیستم» هنوز رمز اولیه است. برای امنیت، همین حالا با دکمهٔ «تغییر رمز» بالای صفحه یک رمز تازه (حداقل ۱۲ حرف) بگذارید.</div>`);
+    } catch (e) { $('#lLog').innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
   }
   async function addRules(kind, text, note) {
     try {
@@ -2205,8 +2420,9 @@ async function updateCard(box) {
     if (busy) poll();
   };
   const poll = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!document.body.contains(box)) return; try { u = await api('/api/update'); draw(); } catch (e) { poll(); } }, 3000); };
-  box.innerHTML = '<div class="empty">در حال خواندن وضعیت به‌روزرسانی…</div>';
-  try { u = await api('/api/update'); draw(); } catch (e) { box.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+  const head = `<div class="card-head"><h2>${ico('refresh')} به‌روزرسانی برنامه</h2></div>`;
+  box.innerHTML = head + '<div class="empty">در حال خواندن وضعیت به‌روزرسانی…</div>';
+  try { u = await api('/api/update'); draw(); } catch (e) { box.innerHTML = head + `<div class="note err">${esc(e.message)}</div>`; }
 }
 async function holooDbCard(target) {
   const box = document.createElement('div'); box.className = 'subcard';
