@@ -1,0 +1,361 @@
+// AnbarBok — scan barcodes with the phone camera (no internet, no extra library).
+// 1) Live camera: needs a "secure" page (HTTPS, or Chrome's flag "unsafely-treat-insecure-origin-as-secure").
+//    Uses the phone's built-in barcode reader (BarcodeDetector, Chrome on Android) when there is one,
+//    otherwise the decoder below.
+// 2) Photo: works on plain HTTP and on every phone — the camera app takes a picture and the decoder reads it.
+// Decoder: Code 128, EAN-13 / UPC-A, EAN-8, Code 39 (1-D barcodes used on goods and on AnbarBok labels).
+'use strict';
+const ABScan = (() => {
+  // ------------------------------------------------------------------ decoder
+  const P128 = C128.map(s => s.split('').map(Number));          // C128 table from app.js (0..106)
+  const STOP128 = [2, 3, 3, 1, 1, 1, 2];
+  const EANL = ['3211', '2221', '2122', '1411', '1132', '1231', '1114', '1312', '1213', '3112'].map(s => s.split('').map(Number));
+  const EANG = EANL.map(p => p.slice().reverse());
+  const EAN_FIRST = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLL', 'LGLGGL', 'LGGLGL'];
+  const C39A = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*';
+  const C39P = [0x034, 0x121, 0x061, 0x160, 0x031, 0x130, 0x070, 0x025, 0x124, 0x064, 0x109, 0x049, 0x148, 0x019, 0x118, 0x058, 0x00D, 0x10C, 0x04C, 0x01C,
+    0x103, 0x043, 0x142, 0x013, 0x112, 0x052, 0x007, 0x106, 0x046, 0x016, 0x181, 0x0C1, 0x1C0, 0x091, 0x190, 0x0D0, 0x085, 0x184, 0x0C4, 0x0A8, 0x0A2, 0x08A, 0x02A, 0x094];
+
+  // distance between measured widths w[i..i+p.length) and pattern p (in modules)
+  function dev(w, i, p, modules) {
+    let tot = 0; for (let k = 0; k < p.length; k++) tot += w[i + k];
+    const m = tot / modules; let d = 0;
+    for (let k = 0; k < p.length; k++) d += Math.abs(w[i + k] / m - p[k]);
+    return { d, tot };
+  }
+
+  // ---- Code 128
+  function sym128(w, i) {
+    if (i + 6 > w.length) return null;
+    let best = -1, bd = 1e9, tot = 0;
+    for (let c = 0; c < 106; c++) { const r = dev(w, i, P128[c], 11); if (r.d < bd) { bd = r.d; best = c; tot = r.tot; } }
+    return bd <= 1.7 ? { c: best, tot } : null;
+  }
+  function text128(codes) {
+    let set = codes[0] === 103 ? 'A' : codes[0] === 104 ? 'B' : 'C', out = '', shift = false;
+    for (let k = 1; k < codes.length - 1; k++) {
+      const v = codes[k], cur = shift ? (set === 'A' ? 'B' : 'A') : set; shift = false;
+      if (cur === 'C') {
+        if (v < 100) out += String(v).padStart(2, '0');
+        else if (v === 100) set = 'B'; else if (v === 101) set = 'A';
+        continue;
+      }
+      if (v < 96) { out += cur === 'B' || v < 64 ? String.fromCharCode(32 + v) : String.fromCharCode(v - 64); continue; }
+      if (v === 98) shift = true;
+      else if (v === 99) set = 'C';
+      else if (v === 100 && cur === 'A') set = 'B';
+      else if (v === 101 && cur === 'B') set = 'A';
+    }
+    return out;
+  }
+  function dec128(w) {
+    for (let i = 1; i + 19 <= w.length; i += 2) {           // odd index = dark run (w[0] is light)
+      const s = sym128(w, i); if (!s || s.c < 103) continue;
+      const mod = s.tot / 11;
+      if (w[i - 1] < mod * 3) continue;                     // quiet zone before the start code
+      const codes = [s.c]; let j = i + 6, ok = false;
+      while (j + 7 <= w.length) {
+        const st = dev(w, j, STOP128, 13);
+        if (st.d <= 1.8 && Math.abs(st.tot / 13 - mod) < mod * 0.4) { ok = true; break; }
+        const c = sym128(w, j); if (!c || Math.abs(c.tot / 11 - mod) > mod * 0.4) break;
+        codes.push(c.c); j += 6;
+      }
+      if (!ok || codes.length < 3) continue;
+      let sum = codes[0]; for (let k = 1; k < codes.length - 1; k++) sum += k * codes[k];
+      if (sum % 103 !== codes[codes.length - 1]) continue;
+      const t = text128(codes); if (t) return { text: t, format: 'code128' };
+    }
+    return null;
+  }
+
+  // ---- EAN-13 / UPC-A / EAN-8
+  function digit(w, i, withG) {
+    if (i + 4 > w.length) return null;
+    let best = null;
+    for (let d = 0; d < 10; d++) {
+      const a = dev(w, i, EANL[d], 7).d; if (!best || a < best.dev) best = { d, g: false, dev: a };
+      if (withG) { const b = dev(w, i, EANG[d], 7).d; if (b < best.dev) best = { d, g: true, dev: b }; }
+    }
+    return best.dev <= 1.6 ? best : null;
+  }
+  const near = (x, m) => x > m * 0.45 && x < m * 1.9;
+  function decEAN(w) {
+    for (let i = 1; i + 43 <= w.length; i += 2) {
+      const m = (w[i] + w[i + 1] + w[i + 2]) / 3;
+      if (!near(w[i], m) || !near(w[i + 1], m) || !near(w[i + 2], m) || w[i - 1] < m * 3) continue;
+      for (const n of [6, 4]) {                              // EAN-13 has 6 digits per half, EAN-8 has 4
+        let j = i + 3; const left = []; let bad = false;
+        for (let k = 0; k < n; k++) { const dg = digit(w, j, n === 6); if (!dg) { bad = true; break; } left.push(dg); j += 4; }
+        if (bad || j + 5 + n * 4 + 3 > w.length) continue;
+        if (![0, 1, 2, 3, 4].every(k => near(w[j + k], m))) continue;   // middle guard
+        j += 5; const right = [];
+        for (let k = 0; k < n; k++) { const dg = digit(w, j, false); if (!dg) { bad = true; break; } right.push(dg.d); j += 4; }
+        if (bad || !near(w[j], m) || !near(w[j + 1], m) || !near(w[j + 2], m)) continue;
+        let digits;
+        if (n === 6) {
+          const par = left.map(x => x.g ? 'G' : 'L').join(''), first = EAN_FIRST.indexOf(par);
+          if (first < 0) continue;
+          digits = [first].concat(left.map(x => x.d), right);
+        } else { if (left.some(x => x.g)) continue; digits = left.map(x => x.d).concat(right); }
+        let s = 0; const L = digits.length;
+        for (let k = 0; k < L - 1; k++) s += digits[L - 2 - k] * (k % 2 === 0 ? 3 : 1);
+        if ((10 - s % 10) % 10 !== digits[L - 1]) continue;
+        return { text: digits.join(''), format: n === 6 ? 'ean13' : 'ean8' };
+      }
+    }
+    return null;
+  }
+
+  // ---- Code 39
+  function char39(w, i) {
+    if (i + 9 > w.length) return -1;
+    const seg = w.slice(i, i + 9), srt = seg.slice().sort((a, b) => b - a);
+    if (srt[2] < srt[3] * 1.5) return -1;
+    let bits = 0; for (let k = 0; k < 9; k++) bits = (bits << 1) | (seg[k] >= srt[2] ? 1 : 0);
+    return C39P.indexOf(bits);
+  }
+  function dec39(w) {
+    for (let i = 1; i + 29 <= w.length; i += 2) {
+      if (char39(w, i) !== 43) continue;
+      let narrow = Math.min(...w.slice(i, i + 9));
+      if (w[i - 1] < narrow * 5) continue;
+      let j = i + 10, out = '';
+      while (j + 9 <= w.length) {
+        const c = char39(w, j); if (c < 0) break;
+        if (c === 43) { if (out) return { text: out, format: 'code39' }; break; }
+        out += C39A[c]; j += 10;
+      }
+    }
+    return null;
+  }
+
+  // one scan line (luminance values) -> run widths, starting with a light run
+  // edge mode: bar edges = peaks of the brightness slope, found with sub-pixel accuracy (robust to blur)
+  function runsEdge(px) {
+    const n = px.length, d = new Float32Array(n), sm = new Float32Array(n);
+    sm[0] = px[0]; sm[n - 1] = px[n - 1];
+    for (let i = 1; i < n - 1; i++) sm[i] = (px[i - 1] + 2 * px[i] + px[i + 1]) / 4;
+    let mxd = 0;
+    for (let i = 1; i < n - 1; i++) { d[i] = sm[i + 1] - sm[i - 1]; const a = Math.abs(d[i]); if (a > mxd) mxd = a; }
+    if (mxd < 10) return null;
+    const t = Math.max(4, mxd * 0.07), edges = [];
+    for (let i = 2; i < n - 2; i++) {
+      const a = Math.abs(d[i]);
+      if (a <= t || a < Math.abs(d[i - 1]) || a <= Math.abs(d[i + 1])) continue;
+      const den = d[i - 1] - 2 * d[i] + d[i + 1];
+      const pos = i + (den ? Math.max(-0.5, Math.min(0.5, (d[i - 1] - d[i + 1]) / (2 * den))) : 0);
+      const sg = d[i] < 0 ? -1 : 1, last = edges[edges.length - 1];
+      if (last && last.s === sg) { if (a > last.a) { last.p = pos; last.a = a; } continue; }
+      edges.push({ p: pos, s: sg, a });
+    }
+    while (edges.length && edges[0].s > 0) edges.shift();     // first edge must be light -> dark
+    if (edges.length < 20) return null;
+    const w = [edges[0].p];
+    for (let k = 1; k < edges.length; k++) w.push(edges[k].p - edges[k - 1].p);
+    if (edges[edges.length - 1].s < 0) w.push(0); else w.push(n - edges[edges.length - 1].p);
+    if (w.length % 2 === 0) w.push(0);
+    return w;
+  }
+  function runsOf(px, mode) {
+    if (mode === 2) return runsEdge(px);
+    const n = px.length; let mn = 255, mx = 0;
+    for (let i = 0; i < n; i++) { if (px[i] < mn) mn = px[i]; if (px[i] > mx) mx = px[i]; }
+    if (mx - mn < 35) return null;
+    const dark = new Uint8Array(n);
+    if (mode === 0) { const t = (mn + mx) / 2; for (let i = 0; i < n; i++) dark[i] = px[i] < t ? 1 : 0; }
+    else {                                                   // local (adaptive) threshold for uneven light
+      const win = Math.max(10, n >> 4), pre = new Float64Array(n + 1);
+      for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + px[i];
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - win), b = Math.min(n, i + win), mean = (pre[b] - pre[a]) / (b - a);
+        dark[i] = px[i] < mean - 4 ? 1 : 0;
+      }
+    }
+    const w = []; let cur = 0, len = 0;                      // runs start with light (cur = 0)
+    for (let i = 0; i < n; i++) { if (dark[i] === cur) len++; else { w.push(len); cur = dark[i]; len = 1; } }
+    w.push(len); if (cur === 1) w.push(0);
+    return w.length > 20 ? w : null;
+  }
+  function decodeRuns(w) {
+    const rev = w.slice().reverse();
+    if (rev.length % 2 === 0) rev.unshift(0);                // keep "light first" after reversing
+    for (const x of [w, rev]) { const r = dec128(x) || decEAN(x) || dec39(x); if (r) return r; }
+    return null;
+  }
+  /** Decodes ImageData. lines = how many scan lines per direction. */
+  function decode(img, lines) {
+    const W = img.width, H = img.height, d = img.data, g = new Float32Array(W * H);
+    for (let i = 0, p = 0; i < g.length; i++, p += 4) g[i] = d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114;
+    const found = {};
+    const tryLine = px => {
+      for (const mode of [2, 0, 1]) {
+        const w = runsOf(px, mode); if (!w) continue;
+        const r = decodeRuns(w); if (!r) continue;
+        const k = r.format + ':' + r.text; found[k] = (found[k] || 0) + 1;
+        if (r.format === 'code128' || found[k] >= 2) return r;  // weaker check digits: the same result on 2 lines
+      }
+      return null;
+    };
+    const offs = [0]; for (let k = 1; offs.length < lines; k++) { offs.push(k); offs.push(-k); }
+    for (const horiz of [true, false]) {
+      const len = horiz ? W : H, across = horiz ? H : W, step = across * 0.8 / (lines + 1);
+      for (const o of offs) {
+        const pos = Math.round(across / 2 + o * step); if (pos < 2 || pos >= across - 2) continue;
+        const px = new Float32Array(len);
+        for (let i = 0; i < len; i++) {                      // average of 3 neighbouring lines (less noise)
+          let sum = 0;
+          for (let q = -2; q <= 2; q++) sum += horiz ? g[(pos + q) * W + i] : g[i * W + pos + q];
+          px[i] = sum / 5;
+        }
+        const r = tryLine(px); if (r) return r;
+      }
+    }
+    return null;
+  }
+  function decodeCanvasAt(src, sw, sh, maxSide, lines) {
+    const k = Math.min(1, maxSide / Math.max(sw, sh));
+    const c = document.createElement('canvas'); c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, c.width, c.height);
+    return decode(x.getImageData(0, 0, c.width, c.height), lines);
+  }
+
+  // ------------------------------------------------------------------ native reader (Chrome on Android)
+  let native = null;
+  async function nativeDetector() {
+    if (native !== null) return native;
+    native = false;
+    try {
+      if ('BarcodeDetector' in window) {
+        const sup = await BarcodeDetector.getSupportedFormats();
+        const want = ['code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_39', 'itf', 'codabar', 'qr_code'].filter(f => sup.includes(f));
+        if (want.length) native = new BarcodeDetector({ formats: want });
+      }
+    } catch (e) { native = false; }
+    return native;
+  }
+  async function detectAny(src, sw, sh, own) {
+    const nd = await nativeDetector();
+    if (nd) { try { const r = await nd.detect(src); if (r && r.length) return { text: r[0].rawValue, format: r[0].format }; } catch (e) { } }
+    return own ? own() : null;
+  }
+
+  // ------------------------------------------------------------------ UI
+  let target = null, continuous = false, stream = null, timer = null, lastCode = '', lastAt = 0, busy = false, count = 0;
+  const live = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+  function deliver(code) {
+    const t = document.getElementById(target); if (!t) return;
+    t.value = code;
+    t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    try { navigator.vibrate && navigator.vibrate(50); } catch (e) { }
+  }
+  function overlay() {
+    let ov = document.getElementById('camOv');
+    if (ov) return ov;
+    ov = document.createElement('div'); ov.id = 'camOv'; ov.className = 'cam-ov'; ov.hidden = true;
+    ov.innerHTML = `<div class="cam-top"><b>اسکن با دوربین</b><span class="cam-n" id="camN"></span><button type="button" class="cam-x" id="camX">بستن ✕</button></div>
+      <div class="cam-view"><video id="camV" playsinline muted autoplay></video><div class="cam-frame"><i></i></div></div>
+      <div class="cam-msg" id="camMsg">بارکد را افقی و داخل کادر بگیرید</div>
+      <div class="cam-acts"><button type="button" id="camTorch" hidden>🔦 چراغ</button><button type="button" id="camPhoto">📸 عکس گرفتن</button></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('#camX').onclick = close;
+    ov.querySelector('#camPhoto').onclick = () => { close(); photo(); };
+    ov.querySelector('#camTorch').onclick = async () => {
+      try { const tr = stream.getVideoTracks()[0], on = !tr._torch; await tr.applyConstraints({ advanced: [{ torch: on }] }); tr._torch = on; } catch (e) { }
+    };
+    return ov;
+  }
+  function msg(text, cls) { const m = document.getElementById('camMsg'); if (m) { m.textContent = text; m.className = 'cam-msg ' + (cls || ''); } }
+
+  async function openLive() {
+    const ov = overlay(); ov.hidden = false; document.body.classList.add('cam-on'); count = 0;
+    document.getElementById('camN').textContent = '';
+    msg('در حال روشن کردن دوربین…');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    } catch (e) {
+      msg('اجازه دوربین داده نشد یا دوربین در دسترس نیست. «📸 عکس گرفتن» را بزنید.', 'err'); return;
+    }
+    const v = document.getElementById('camV'); v.srcObject = stream;
+    try { await v.play(); } catch (e) { }
+    try { const cap = stream.getVideoTracks()[0].getCapabilities(); document.getElementById('camTorch').hidden = !(cap && cap.torch); } catch (e) { }
+    msg('بارکد را افقی و داخل کادر بگیرید');
+    const tick = async () => {
+      if (!stream) return;
+      if (!busy && v.videoWidth) {
+        busy = true;
+        try {
+          const r = await detectAny(v, v.videoWidth, v.videoHeight, () => decodeCanvasAt(v, v.videoWidth, v.videoHeight, 960, 9));
+          if (r && r.text) onCode(r.text);
+        } catch (e) { }
+        busy = false;
+      }
+      timer = setTimeout(tick, 120);
+    };
+    tick();
+  }
+  function onCode(code) {
+    const now = Date.now();
+    // the same label still in front of the camera is counted once; to count it again, move the camera away for a moment
+    if (code === lastCode && now - lastAt < 1500) { lastAt = now; return; }
+    lastCode = code; lastAt = now;
+    deliver(code); count++;
+    const n = document.getElementById('camN'); if (n) n.textContent = count + ' اسکن';
+    if (!continuous) { close(); return; }
+    msg(code + ' …', 'wait');
+    setTimeout(() => {                                         // show the page's answer (ok / wrong item) on the camera screen
+      const f = document.getElementById('flash');
+      if (f && document.getElementById('camOv') && !document.getElementById('camOv').hidden)
+        msg((f.textContent.trim() || code) + (f.classList.contains('err') ? '' : ' — برای اسکن دوباره همین کالا، دوربین را لحظه‌ای کنار ببرید'), f.classList.contains('err') ? 'err' : 'ok');
+    }, 700);
+  }
+  function close() {
+    clearTimeout(timer); timer = null;
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    const ov = document.getElementById('camOv'); if (ov) ov.hidden = true;
+    document.body.classList.remove('cam-on');
+    const t = document.getElementById(target); if (t && typeof focusScan === 'function') focusScan();
+  }
+
+  // photo mode: the phone's camera app takes a picture; works on plain HTTP
+  let fileIn = null;
+  function photo() {
+    if (!fileIn) {
+      fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.accept = 'image/*'; fileIn.setAttribute('capture', 'environment'); fileIn.hidden = true;
+      document.body.appendChild(fileIn);
+      fileIn.onchange = async () => {
+        const f = fileIn.files && fileIn.files[0]; fileIn.value = ''; if (!f) return;
+        if (typeof toast === 'function') toast('در حال خواندن بارکد از عکس…', 1500);
+        try {
+          const img = await loadImage(f);
+          const own = () => decodeCanvasAt(img, img.naturalWidth, img.naturalHeight, 1600, 31) || decodeCanvasAt(img, img.naturalWidth, img.naturalHeight, 900, 31);
+          const r = await detectAny(img, img.naturalWidth, img.naturalHeight, own);
+          if (r && r.text) { lastCode = ''; deliver(r.text); }
+          else { if (typeof beepErr === 'function') beepErr(); if (typeof toast === 'function') toast('بارکد در عکس خوانده نشد. بارکد را افقی، نزدیک و واضح (بدون لرزش و انعکاس نور) بگیرید.', 5000); }
+        } catch (e) { if (typeof toast === 'function') toast('عکس باز نشد', 3000); }
+      };
+    }
+    fileIn.click();
+  }
+  function loadImage(file) {
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); res(im); };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('bad image')); };
+      im.src = u;
+    });
+  }
+
+  /** Opens the camera for an input that reacts to Enter (#scan, #q, ...). */
+  function open(inputId, cont) {
+    target = inputId; continuous = !!cont; lastCode = '';
+    if (live()) openLive(); else photo();
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-cam]'); if (!b) return;
+    e.preventDefault(); open(b.dataset.cam, b.dataset.cont === '1');
+  });
+  window.addEventListener('hashchange', () => { if (stream) close(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && stream) close(); });
+  return { open, close, decode, decodeCanvasAt, live };
+})();
