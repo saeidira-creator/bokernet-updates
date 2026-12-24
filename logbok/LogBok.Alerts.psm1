@@ -4,7 +4,7 @@
 #  recipients, throttle, business hours. Each finding is emailed to the
 #  recipients of every matching enabled profile. Profiles are stored in the
 #  settings overlay (Alerts.Profiles) and edited from the web console/console.
-#  اگر هیچ پروفایلی با یک یافتهٔ بحرانی جور نشد، طبقِ رفتارِ قبلی به Mail.To می‌رود.
+#  اگر هیچ پروفایلی با یک یافته بحرانی جور نشد، طبقِ رفتارِ قبلی به Mail.To می‌رود.
 # ==========================================================================
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
 if (-not (Get-Module LogBok.Core)) { Import-Module (Join-Path (Split-Path -Parent $PSCommandPath) 'LogBok.Core.psm1') -DisableNameChecking -ErrorAction SilentlyContinue }
@@ -87,8 +87,8 @@ function Get-LBAlertRoutes {
 #  = the default recipients (Mail.To). Seeded once; «بازگردانیِ پیش‌فرض‌ها» re-adds missing ones.
 function Get-LBDefaultAlertProfiles {
     $d = @(
-        @{ Id='d-critical';  Name='همهٔ رویدادهای بحرانی | All critical security events';            Categories=@();                                                   MinSeverity='Critical'; ThrottleMinutes=15 }
-        @{ Id='d-logon';     Name='ورودِ ناموفق، قفلِ حساب و حملهٔ رمز | Failed logons, lockouts & brute force'; Categories=@('BruteForce','Guard');                         MinSeverity='Warning';  ThrottleMinutes=30 }
+        @{ Id='d-critical';  Name='همه رویدادهای بحرانی | All critical security events';            Categories=@();                                                   MinSeverity='Critical'; ThrottleMinutes=15 }
+        @{ Id='d-logon';     Name='ورودِ ناموفق، قفلِ حساب و حمله رمز | Failed logons, lockouts & brute force'; Categories=@('BruteForce','Guard');                         MinSeverity='Warning';  ThrottleMinutes=30 }
         @{ Id='d-lockout';   Name='قفل‌شدنِ حسابِ کاربر | User account lockouts';                     Categories=@('ActiveDirectory'); Keywords=@('locked out','unlocked'); MinSeverity='Info';     ThrottleMinutes=10 }
         @{ Id='d-privgroup'; Name='تغییرِ گروه‌های مدیریتی | Privileged group membership changes';   Categories=@('ActiveDirectory'); Keywords=@('SENSITIVE','Admins','Administrators','Operators'); MinSeverity='Warning'; ThrottleMinutes=5 }
         @{ Id='d-usermgmt';  Name='مدیریتِ کاربر و گروه (ساخت/حذف/ریستِ رمز) | User & group management'; Categories=@('ActiveDirectory');                           MinSeverity='Warning';  ThrottleMinutes=15 }
@@ -107,14 +107,14 @@ function Get-LBDefaultAlertProfiles {
         @{ Id='d-vuln';      Name='آسیب‌پذیری و انطباق (روزانه) | Vulnerabilities & compliance (daily)'; Categories=@('Vulnerability','Policy');                     MinSeverity='Warning';  ThrottleMinutes=1440 }
         @{ Id='d-custom';    Name='قواعدِ لاگِ سفارشی | Custom log rules';                             Categories=@('Custom');                                          MinSeverity='Warning';  ThrottleMinutes=15 }
         @{ Id='d-endpoint';  Name='سلامت و امنیتِ سیستم‌ها (روزانه) | Endpoint health & security (daily)'; Categories=@('EndpointHealth');                             MinSeverity='Warning';  ThrottleMinutes=1440 }
-        @{ Id='d-appcontrol';Name='اجرای برنامهٔ ممنوع | Blocked program execution';                      Categories=@('AppControl');                                      MinSeverity='Warning';  ThrottleMinutes=60 }
+        @{ Id='d-appcontrol';Name='اجرای برنامه ممنوع | Blocked program execution';                      Categories=@('AppControl');                                      MinSeverity='Warning';  ThrottleMinutes=60 }
     )
     $instant = @('d-critical','d-lockout','d-privgroup','d-adattack','d-tamper','d-ransom','d-malware','d-down')
     foreach ($p in $d) {
         if (-not $p.ContainsKey('Keywords')) { $p.Keywords = @() }
         if (-not $p.ContainsKey('BusinessHours')) { $p.BusinessHours = 'any' }
         $p.Hosts = @(); $p.Recipients = @(); $p.Enabled = $true; $p.Builtin = $true; $p.Rev = $(if ($p.Id -in 'd-policy', 'd-server', 'd-afterhours', 'd-appcontrol') { 7 } elseif ($p.Id -in 'd-files', 'd-down', 'd-malware', 'd-acl') { 6 } elseif ($p.Id -in 'd-endpoint') { 5 } else { 3 })
-        # فوری فقط برای موارد واقعاً حساس؛ بقیه خلاصهٔ ساعتی | instant only for truly urgent profiles, the rest hourly digest
+        # فوری فقط برای موارد واقعاً حساس؛ بقیه خلاصه ساعتی | instant only for truly urgent profiles, the rest hourly digest
         # v2.1.26: changes that are rarely urgent come as one readable mail a few times a day, not every hour
         if ($instant -contains $p.Id) { $p.Delivery = 'instant' } else { $p.Delivery = 'digest'; $p.DigestMinutes = $(if ($p.Id -in 'd-vuln', 'd-endpoint', 'd-appcontrol') { 1440 } elseif ($p.Id -in 'd-policy', 'd-server', 'd-afterhours') { 240 } else { 60 }) }
     }
@@ -181,7 +181,7 @@ function Get-LBAlertHistory {
     return @($lines | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } })
 }
 
-# ارسالِ هشدارها طبقِ پروفایل‌ها (به‌جای حلقهٔ قدیمیِ «فقط بحرانی به Mail.To») | send routed alerts
+# ارسالِ هشدارها طبقِ پروفایل‌ها (به‌جای حلقه قدیمیِ «فقط بحرانی به Mail.To») | send routed alerts
 # --- بی‌صداکردن | mutes (settings Alerts.Mutes: host, title, cat, until) ---------------------------
 function Get-LBAlertMutes {
     param($Config)
@@ -224,7 +224,7 @@ function Send-LBRoutedAlerts {
     param($Config, [object[]]$Findings, $State)
     $sent = 0
     $all = @(Get-LBAlertRoutes -Config $Config -Findings $Findings)
-    # خلاصهٔ دوره‌ای برای پروفایل‌های «digest» | digest profiles are batched, not mailed one by one
+    # خلاصه دوره‌ای برای پروفایل‌های «digest» | digest profiles are batched, not mailed one by one
     $mutes0 = @(Get-LBAlertMutes -Config $Config)
     if ($mutes0.Count) { $all = @($all | Where-Object { -not (Test-LBAlertMuted -Mutes $mutes0 -Finding $_.Finding) }) }
     $dg = @($all | Where-Object { $_.Delivery -eq 'digest' })
@@ -272,9 +272,9 @@ function Send-LBRoutedAlerts {
         if ($State -and [int]$State['mail::count'] -ge $cap) { Add-LBDigestItems -Config $Config -Routes @($x.Routes) -Overflow; continue }
         $ok = $false; $err = ''
         try { $ok = [bool](Send-LogBokMail -Subject $subject -Body $body -Html -To $to -Config $Config) } catch { $err = $_.Exception.Message }
-        if ($ok -and $State) { $State['mail::count'] = [int]$State['mail::count'] + 1 }
+        if ($ok -and $State) { $State['mail::count'] = [int]$State['mail::count'] + 1; $State['mail::fails'] = 0 }
         if (-not $ok -and $State) {
-            $State['mail::pausedUntil'] = (Get-Date).AddMinutes(10).ToString('o', $script:Inv)
+            $State['mail::pausedUntil'] = (Get-Date).AddMinutes((Get-LBMailPauseMinutes -State $State)).ToString('o', $script:Inv)
             foreach ($r in $x.Routes) { Add-LBAlertHistory -Config $Config -Route $r -Ok $false -Error $(if ($err) { $err } else { 'mail server unreachable — paused 10 min' }) -FindingId $fid }
             break
         }
@@ -287,9 +287,11 @@ function Send-LBRoutedAlerts {
     return $sent
 }
 
-# --- خلاصهٔ هشدار (digest) | alert digests -------------------------------------------------------
+# --- خلاصه هشدار (digest) | alert digests -------------------------------------------------------
 #  v2.1.26: a digest now reads like a short report — what it means, the time span, one row per issue
 #  (host · what happened · the key details · how many times · last seen), most important first.
+# v2.1.27: a mail server that keeps failing is retried less and less often (10, 20, 40, 80 min … at most 3 h), not every 10 min forever
+function Get-LBMailPauseMinutes { param($State) $n = 0; try { $n = [int]$State['mail::fails'] } catch { }; $n++; $State['mail::fails'] = $n; return [int][math]::Min(180, 10 * [math]::Pow(2, [math]::Min(5, $n - 1))) }
 function Get-LBDigestFile { param($Config) $sd = if ($Config.Paths.State -and (Test-Path $Config.Paths.State)) { $Config.Paths.State } else { Join-Path (Split-Path -Parent $PSCommandPath) 'state' }; Join-Path $sd 'alert-digest.ndjson' }
 function Add-LBDigestItems {
     param($Config, [object[]]$Routes, [switch]$Overflow)
@@ -304,14 +306,14 @@ function Add-LBDigestItems {
     try { [IO.File]::AppendAllLines($f, [string[]]@($lines), (New-Object Text.UTF8Encoding($false))) } catch { }
 }
 
-# توضیحِ سادهٔ هر خلاصه: یعنی چه و چه باید کرد | plain explanation per digest profile
+# توضیحِ ساده هر خلاصه: یعنی چه و چه باید کرد | plain explanation per digest profile
 function Get-LBDigestHelp {
     param([string]$ProfileId, [bool]$En)
     $h = @{
-        'd-policy'     = @('یک Group Policy (GPO) یا تنظیمات و قواعدِ فایروال تغییر کرده، یا روی سیستمی قاعدهٔ فایروالِ دستی (خارج از GPO) پیدا شده است. اگر این تغییر را خودتان یا همکارتان انجام داده‌اید کاری لازم نیست؛ وگرنه ببینید چه کسی و چه چیزی را عوض کرده.', 'A Group Policy (GPO) or a firewall setting/rule changed, or a manual firewall rule (outside GPO) was found on a computer. If you or a colleague made the change, nothing to do; otherwise check who changed what.')
+        'd-policy'     = @('یک Group Policy (GPO) یا تنظیمات و قواعدِ فایروال تغییر کرده، یا روی سیستمی قاعده فایروالِ دستی (خارج از GPO) پیدا شده است. اگر این تغییر را خودتان یا همکارتان انجام داده‌اید کاری لازم نیست؛ وگرنه ببینید چه کسی و چه چیزی را عوض کرده.', 'A Group Policy (GPO) or a firewall setting/rule changed, or a manual firewall rule (outside GPO) was found on a computer. If you or a colleague made the change, nothing to do; otherwise check who changed what.')
         'd-appcontrol' = @('AppLocker جلوی اجرای برنامه‌ای را گرفته است (یا در حالتِ حسابرسی ثبت کرده). یعنی کسی خواسته برنامه‌ای خارج از فهرستِ مجاز اجرا کند. اگر آن برنامه لازم است، در سیاستِ AppLocker مجازش کنید؛ اگر ناشناخته است، آن سیستم را بررسی کنید.', 'AppLocker blocked (or, in audit mode, logged) a program. Someone tried to run something outside the allowed list. If the program is needed, allow it in the AppLocker policy; if it is unknown, check that computer.')
-        'd-server'     = @('روی سرورها Task زمان‌بندی یا سرویسِ جدید ساخته/عوض شده، یا اسکریپتِ PowerShell با نشانهٔ حمله اجرا شده است. نصب و به‌روزرسانیِ نرم‌افزار هم این‌ها را می‌سازد؛ اگر نام برایتان ناآشناست بررسی کنید.', 'A scheduled task or service was created/changed on a server, or a PowerShell script with attack signs ran. Software installs and updates also do this; check any name you do not recognise.')
-        'd-afterhours' = @('این رویدادهای حساس بیرون از ساعتِ کاری رخ داده‌اند (ورود و حساب‌ها، تغییرِ سرور و GPO، دستکاریِ لاگ). کارهای زمان‌بندی‌شدهٔ شبانه طبیعی‌اند؛ کارِ دستیِ ناآشنا را بررسی کنید.', 'These sensitive events happened outside business hours (sign-ins and accounts, server and GPO changes, log tampering). Scheduled night jobs are normal; check any unfamiliar manual activity.')
+        'd-server'     = @('روی سرورها Task زمان‌بندی یا سرویسِ جدید ساخته/عوض شده، یا اسکریپتِ PowerShell با نشانه حمله اجرا شده است. نصب و به‌روزرسانیِ نرم‌افزار هم این‌ها را می‌سازد؛ اگر نام برایتان ناآشناست بررسی کنید.', 'A scheduled task or service was created/changed on a server, or a PowerShell script with attack signs ran. Software installs and updates also do this; check any name you do not recognise.')
+        'd-afterhours' = @('این رویدادهای حساس بیرون از ساعتِ کاری رخ داده‌اند (ورود و حساب‌ها، تغییرِ سرور و GPO، دستکاریِ لاگ). کارهای زمان‌بندی‌شده شبانه طبیعی‌اند؛ کارِ دستیِ ناآشنا را بررسی کنید.', 'These sensitive events happened outside business hours (sign-ins and accounts, server and GPO changes, log tampering). Scheduled night jobs are normal; check any unfamiliar manual activity.')
         'd-acl'        = @('مجوزهای (دسترسی‌های) فایل یا پوشه‌ای عوض شده است. اگر مدیر عمداً عوض کرده کاری لازم نیست.', 'File or folder permissions changed. Nothing to do if an administrator changed them on purpose.')
         'd-files'      = @('فایل‌های حساسِ تحتِ نظر تغییر کرده‌اند یا فایلِ مشکوکی دیده شده است.', 'Watched sensitive files changed, or a suspicious file was seen.')
         'd-logon'      = @('ورودهای ناموفق، قفل‌شدنِ حساب یا حدس‌زدنِ رمز. تعدادِ زیاد از یک IP یعنی حمله؛ یکی‌دوتا معمولاً اشتباهِ تایپ است.', 'Failed sign-ins, lockouts or password guessing. Many from one IP means an attack; one or two is usually a typo.')
@@ -375,7 +377,7 @@ function Send-LBAlertDigests {
             "<td style='padding:6px 8px;border-bottom:1px solid #e6e9ef;white-space:nowrap;direction:ltr'>$(LbEnc (LbTm $x.t))</td></tr>"
         }
         $pn = LbPick ([string]$g.Group[0].pn)
-        $subj = if ($en) { "LogBok digest: $pn — $($issues.Count) issue(s), $($g.Count) event(s)" + $(if ($nCrit) { ", $nCrit critical" }) } else { "خلاصهٔ لاگ‌بوک: $pn — $($issues.Count) مورد، $($g.Count) رویداد" + $(if ($nCrit) { "، $nCrit بحرانی" }) }
+        $subj = if ($en) { "LogBok digest: $pn — $($issues.Count) issue(s), $($g.Count) event(s)" + $(if ($nCrit) { ", $nCrit critical" }) } else { "خلاصه لاگ‌بوک: $pn — $($issues.Count) مورد، $($g.Count) رویداد" + $(if ($nCrit) { "، $nCrit بحرانی" }) }
         $dir = if ($en) { 'ltr' } else { 'rtl' }; $al = if ($en) { 'left' } else { 'right' }
         $help = Get-LBDigestHelp -ProfileId ([string]$g.Name) -En $en
         $hdr = if ($en) { @('Severity', 'Computer', 'What happened', 'Times', 'Last') } else { @('شدت', 'سیستم', 'چه اتفاقی افتاد', 'دفعات', 'آخرین بار') }
@@ -390,8 +392,8 @@ function Send-LBAlertDigests {
             "<p style='font-size:11px;color:#8a93a3'>$(if ($en) { 'Repeated events are counted in one row. To stop an item you do not need, open it in the console and choose Mute.' } else { 'رویدادهای تکراری در یک ردیف شمرده شده‌اند. برای قطعِ موردی که لازم ندارید، آن را در کنسول باز کنید و «بی‌صدا» را بزنید.' })</p></div>"
         $ok = $false; $err = ''
         try { $ok = [bool](Send-LogBokMail -Subject $subj -Body $body -Html -To $to -Config $Config) } catch { $err = $_.Exception.Message }
-        if ($ok) { $sent++; $sentP += [string]$g.Name; if ($State) { $State['mail::count'] = [int]$State['mail::count'] + 1 } }
-        else { if ($State) { $State['mail::pausedUntil'] = (Get-Date).AddMinutes(10).ToString('o', $script:Inv) }; break }
+        if ($ok) { $sent++; $sentP += [string]$g.Name; if ($State) { $State['mail::count'] = [int]$State['mail::count'] + 1; $State['mail::fails'] = 0 } }
+        else { if ($State) { $State['mail::pausedUntil'] = (Get-Date).AddMinutes((Get-LBMailPauseMinutes -State $State)).ToString('o', $script:Inv) }; break }
         try { $sd = Split-Path -Parent $f; [IO.File]::AppendAllLines((Join-Path $sd 'alerts-sent.ndjson'), [string[]]@((ConvertTo-Json -Compress -InputObject ([ordered]@{ t = (Get-Date).ToString('o', $script:Inv); profile = "digest: $($g.Group[0].pn)"; to = ($to -join ', '); host = ''; sev = ''; title = "$($issues.Count) issues / $($g.Count) events"; id = ''; ok = $ok; err = $err }))), (New-Object Text.UTF8Encoding($false))) } catch { }
     }
     # فقط گروه‌های ارسال‌شده حذف می‌شوند | only the sent groups leave the queue
