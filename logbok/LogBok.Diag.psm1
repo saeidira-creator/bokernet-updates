@@ -51,6 +51,27 @@ function New-LBDiagReport {
         }
     } catch { Add ('(could not list: ' + $_.Exception.Message + ')') }
     Add ''
+    # v2.1.27: disk space and LogBok's own data, so a full disk is visible at once
+    Add '== disk and LogBok data =='
+    try {
+        foreach ($dv in [IO.DriveInfo]::GetDrives()) { if ($dv.DriveType -eq 'Fixed' -and $dv.IsReady) { Add ("drive {0} free={1} GB of {2} GB ({3}%)" -f $dv.Name, [math]::Round($dv.AvailableFreeSpace / 1GB, 2), [math]::Round($dv.TotalSize / 1GB, 1), [math]::Round(100 * $dv.AvailableFreeSpace / [math]::Max([double]1, [double]$dv.TotalSize), 1)) } }
+        $dirs = Get-LBStorageDirs -Config $Config
+        foreach ($nm in 'Archive', 'Push', 'State', 'Logs', 'Reports') { $p = $dirs.$nm; Add ("{0,-8} {1} GB  {2}" -f $nm, [math]::Round((Get-LBFolderBytes $p) / 1GB, 2), $p) }
+        $arc = @(Get-ChildItem -LiteralPath $dirs.Archive -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(events|syslog)-' } | Sort-Object Name)
+        if ($arc.Count) { Add ("archive days={0} oldest={1} newest={2} newest-size={3} MB" -f $arc.Count, $arc[0].Name, $arc[-1].Name, [math]::Round($arc[-1].Length / 1MB, 1)) }
+        $sgs = Join-Path $dirs.State 'last-storage.txt'; if (Test-Path $sgs) { Add ('storage guard last run: ' + (Get-Content $sgs -Raw).Trim()) }
+        # biggest folders at the top of the system drive (one level) — shows when something else fills the disk
+        $sysd = $env:SystemDrive + '\'
+        $sdi = New-Object IO.DriveInfo($sysd)
+        # the scan of the whole system drive is slow: only when it is nearly full (under 10% free)
+        if ($sdi.AvailableFreeSpace -lt ($sdi.TotalSize * 0.10)) {
+        $sw0 = [Diagnostics.Stopwatch]::StartNew()
+        $top = foreach ($dd in @(Get-ChildItem -LiteralPath $sysd -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin 'System Volume Information', '$Recycle.Bin', 'Windows' })) { if ($sw0.Elapsed.TotalSeconds -gt 90) { break }; [pscustomobject]@{ N = $dd.FullName; B = (Get-LBFolderBytes $dd.FullName) } }
+        foreach ($fx in @(Get-ChildItem -LiteralPath $sysd -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1GB })) { Add ("  {0,8} GB  {1} (file)" -f [math]::Round($fx.Length / 1GB, 1), $fx.FullName) }
+        foreach ($t0 in @($top | Sort-Object B -Descending | Select-Object -First 6)) { Add ("  {0,8} GB  {1}" -f [math]::Round($t0.B / 1GB, 1), $t0.N) }
+        }
+    } catch { Add ('disk info failed: ' + $_.Exception.Message) }
+    Add ''
     Add '== update / state files =='
     foreach ($n in 'version.txt', 'update-status.txt', 'update-last.txt') {
         $p = Join-Path $sd $n
