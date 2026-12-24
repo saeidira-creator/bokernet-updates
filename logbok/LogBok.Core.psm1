@@ -712,7 +712,11 @@ function Get-LogBokEvents {
         # "No events were found" is a normal error -> empty array
         if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $_.Exception.Message -match 'No events were found|هیچ رویدادی') { return @() }
         # a harmless Windows error rendering the event text (message template not installed); it repeated every cycle and filled the log
-        if ($_.Exception.Message -match 'message text for message number|message file for|find message text') { return @() }
+        # v2.1.27: one event whose text Windows cannot render (e.g. "description string for parameter reference (%1) could not be found")
+        # used to abort the WHOLE query, so every event in it was lost (PowerShell/Operational every cycle). Read again, skipping only that event.
+        if ($_.Exception.Message -match 'message text for message number|message file for|find message text|description string for parameter reference|parameter reference') {
+            try { $p.ErrorAction = 'SilentlyContinue'; return @(Get-WinEvent @p 2>$null) } catch { return @() }
+        }
         Write-LogBokLog -Message "خطای خواندن لاگ '$LogName' روی '$ComputerName' : $($_.Exception.Message)" -Level WARN -Config $Config
         return @()
     }
@@ -766,6 +770,99 @@ function Get-LBEventDataMap {
 function Get-LogBokRecordKey {
     param($Event, [string]$Computer)
     return ('{0}|{1}|{2}' -f $Computer, $Event.LogName, $Event.RecordId)
+}
+
+# ============================================================================================
+#  نگهبانِ فضای دیسک | storage guard  (v2.1.27)
+#  LogBok must never fill the server's disk. Every few minutes (watchdog) this:
+#   1) keeps the agent push buffer to PushRetentionDays (default 3),
+#   2) keeps the log archive under ArchiveMaxGB (default 25% of the disk, at most 100 GB),
+#   3) keeps at least MinFreeGB free on the drive (default the larger of 10 GB and 10% of the disk):
+#      oldest archive days go first, then old push files, reports, logs and finding history.
+#   Today's and yesterday's archive are never removed. If the drive is still nearly full (< 1 GB),
+#   archive writing pauses (detection and alerts keep running) until space is back.
+# ============================================================================================
+function Get-LBDiskInfo {
+    param([string]$Path)
+    try {
+        $q = [IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path)
+        $d = New-Object IO.DriveInfo($q)
+        return [pscustomobject]@{ Drive = $q; FreeGB = [math]::Round($d.AvailableFreeSpace / 1GB, 2); TotalGB = [math]::Round($d.TotalSize / 1GB, 2); FreeBytes = [long]$d.AvailableFreeSpace; TotalBytes = [long]$d.TotalSize }
+    } catch { return $null }
+}
+function Get-LBFolderBytes { param([string]$Path) if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return [long]0 }; $s = [long]0; try { foreach ($f in [IO.Directory]::EnumerateFiles($Path, '*', [IO.SearchOption]::AllDirectories)) { try { $s += (New-Object IO.FileInfo($f)).Length } catch { } } } catch { }; return $s }
+function Get-LBStorageDirs {
+    param($Config)
+    $root = $script:Root
+    $st = Get-LBStateDir -Config $Config
+    $arch = if ($Config -and $Config.Paths -and $Config.Paths.Archive -and (Test-Path ([string]$Config.Paths.Archive))) { [string]$Config.Paths.Archive } else { Join-Path (Split-Path -Parent $st) 'archive' }
+    $logs = if ($Config -and $Config.Paths -and $Config.Paths.Logs -and (Test-Path ([string]$Config.Paths.Logs))) { [string]$Config.Paths.Logs } else { Join-Path $root 'logs' }
+    $rep  = if ($Config -and $Config.Paths -and $Config.Paths.Reports -and (Test-Path ([string]$Config.Paths.Reports))) { [string]$Config.Paths.Reports } else { Join-Path $root 'reports' }
+    return [pscustomobject]@{ State = $st; Archive = $arch; Logs = $logs; Reports = $rep; Push = (Join-Path $st 'push'); Findings = (Join-Path $st 'findings') }
+}
+function Test-LBStorageCritical {
+    param($Config)
+    try { $dirs = Get-LBStorageDirs -Config $Config; $di = Get-LBDiskInfo -Path $dirs.State; if ($di) { return ($di.FreeBytes -lt 1GB) } } catch { }
+    return $false
+}
+function Invoke-LBStorageGuard {
+    param($Config, [switch]$Force)
+    $dirs = Get-LBStorageDirs -Config $Config
+    $stamp = Join-Path $dirs.State 'last-storage.txt'
+    if (-not $Force -and (Test-Path $stamp)) { try { if (((Get-Date) - (Get-Item $stamp).LastWriteTime).TotalMinutes -lt 10) { return $null } } catch { } }
+    $di = Get-LBDiskInfo -Path $dirs.State
+    if (-not $di) { return $null }
+    $sg = if ($Config -and $Config.Storage) { $Config.Storage } else { @{} }
+    $minFree = [math]::Max([double]$(if ($sg.MinFreeGB) { $sg.MinFreeGB } else { 10 }), $di.TotalGB * 0.10)
+    $minFree = [math]::Min($minFree, $di.TotalGB * 0.40)
+    $archMax = if ($sg.ArchiveMaxGB) { [double]$sg.ArchiveMaxGB } elseif ($Config -and $Config.ArchiveMaxGB) { [double]$Config.ArchiveMaxGB } else { [math]::Min(100, $di.TotalGB * 0.25) }
+    $pushDays = if ($sg.PushRetentionDays) { [int]$sg.PushRetentionDays } else { 3 }
+    $freed = [long]0; $gone = New-Object System.Collections.ArrayList
+    function _del([IO.FileInfo]$fi, [string]$why) { try { $len = $fi.Length; Remove-Item -LiteralPath $fi.FullName -Force -ErrorAction Stop; $script:sgFreed += $len; [void]$gone.Add($why + ':' + $fi.Name) } catch { } }
+    $script:sgFreed = [long]0
+    function _free { $d = Get-LBDiskInfo -Path $dirs.State; if ($d) { return $d.FreeGB } else { return 999 } }
+    # 1) push buffer age
+    if (Test-Path $dirs.Push) { foreach ($fi in @(Get-ChildItem -LiteralPath $dirs.Push -Recurse -File -Filter '*.ndjson' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$pushDays) })) { _del $fi 'push' } }
+    # archive files, oldest first; today and yesterday are protected
+    $keepDays = @((Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture), (Get-Date).AddDays(-1).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture))
+    $arch = @()
+    if (Test-Path $dirs.Archive) { $arch = @(Get-ChildItem -LiteralPath $dirs.Archive -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(events|syslog)-(\d{4}-\d{2}-\d{2})' -and $keepDays -notcontains $Matches[2] } | Sort-Object { ($_.Name -replace '^(events|syslog)-', '') }) }
+    # 2) archive size cap
+    $archBytes = [long]0; foreach ($a in $arch) { $archBytes += $a.Length }
+    foreach ($k in $keepDays) { foreach ($n in "events-$k.ndjson", "syslog-$k.ndjson") { $p = Join-Path $dirs.Archive $n; if (Test-Path $p) { $archBytes += (Get-Item $p).Length } } }
+    $i = 0
+    while ($archBytes -gt ($archMax * 1GB) -and $i -lt $arch.Count) { $archBytes -= $arch[$i].Length; _del $arch[$i] 'archive-cap'; $i++ }
+    # 3) minimum free space
+    if ((_free) -lt $minFree) {
+        while ($i -lt $arch.Count -and (_free) -lt $minFree) { _del $arch[$i] 'archive-lowdisk'; $i++ }
+        if ((_free) -lt $minFree -and (Test-Path $dirs.Push)) { foreach ($fi in @(Get-ChildItem -LiteralPath $dirs.Push -Recurse -File -Filter '*.ndjson' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Sort-Object LastWriteTime)) { _del $fi 'push-lowdisk'; if ((_free) -ge $minFree) { break } } }
+        foreach ($pair in @(@($dirs.Reports, 30, '*'), @($dirs.Logs, 30, '*.log'), @($dirs.Findings, 90, '*.ndjson'))) {
+            if ((_free) -ge $minFree) { break }
+            if (Test-Path $pair[0]) { foreach ($fi in @(Get-ChildItem -LiteralPath $pair[0] -Recurse -File -Filter $pair[2] -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-[int]$pair[1]) } | Sort-Object LastWriteTime)) { _del $fi 'old-lowdisk'; if ((_free) -ge $minFree) { break } } }
+        }
+    }
+    try { Set-Content -LiteralPath $stamp -Value (Get-Date -Format s) -ErrorAction SilentlyContinue } catch { }
+    $after = Get-LBDiskInfo -Path $dirs.State
+    $res = [pscustomobject]@{ Drive = $di.Drive; FreeGBBefore = $di.FreeGB; FreeGB = $(if ($after) { $after.FreeGB } else { $di.FreeGB }); TotalGB = $di.TotalGB; MinFreeGB = [math]::Round($minFree, 1); ArchiveMaxGB = [math]::Round($archMax, 1); FreedMB = [math]::Round($script:sgFreed / 1MB, 1); Files = $gone.Count; Low = ($after -and $after.FreeGB -lt $minFree) }
+    if ($gone.Count) {
+        $oldest = @($gone | Where-Object { $_ -like 'archive*' } | Select-Object -Last 1)
+        try { Write-LogBokLog -Message ("نگهبانِ فضای دیسک {0} فایل ({1} MB) را پاک کرد؛ فضای آزاد {2} از {3} GB | storage guard removed {0} file(s), {1} MB; free {2} of {3} GB{4}" -f $gone.Count, $res.FreedMB, $res.FreeGB, $res.TotalGB, $(if ($oldest) { '; last archive removed ' + ($oldest[0] -replace '^[^:]+:', '') } else { '' })) -Level WARN -Config $Config } catch { }
+    }
+    if ($res.Low) {
+        # one email a day while the drive stays low (it is not LogBok's data any more — someone must look)
+        $mf = Join-Path $dirs.State 'storage-low-mail.txt'
+        $due = $true; if (Test-Path $mf) { try { $due = ((Get-Date) - (Get-Item $mf).LastWriteTime).TotalHours -ge 24 } catch { } }
+        try { Write-LogBokLog -Message ("فضای دیسکِ {0} کم است: {1} GB آزاد (حداقلِ لازم {2} GB)؛ داده‌های قدیمیِ لاگ‌بوک پاک شده و بقیه مالِ برنامه‌های دیگر است | drive {0} is low: {1} GB free (needs {2} GB); LogBok's old data is already removed — the rest belongs to other programs" -f $res.Drive, $res.FreeGB, $res.MinFreeGB) -Level WARN -Config $Config } catch { }
+        if ($due) {
+            try {
+                $lb = Get-LBFolderBytes $dirs.Archive; $ps = Get-LBFolderBytes $dirs.Push
+                $body = "<div dir='rtl' style='font-family:Tahoma,sans-serif;font-size:13px'><h3>فضای دیسکِ $($env:COMPUTERNAME) کم است</h3><p>درایوِ $($res.Drive): فقط $($res.FreeGB) گیگابایت از $($res.TotalGB) گیگابایت آزاد است (حداقلِ لازم $($res.MinFreeGB)).</p><p>لاگ‌بوک داده‌های قدیمیِ خودش را پاک کرده است. حجمِ فعلیِ لاگ‌بوک: انبارِ لاگ $([math]::Round($lb/1GB,2)) GB، بافرِ ایجنت‌ها $([math]::Round($ps/1GB,2)) GB. بقیه فضا را برنامه‌های دیگر گرفته‌اند؛ لطفاً دیسک را بزرگ‌تر کنید یا فایل‌های اضافه را پاک کنید.</p><p dir='ltr' style='color:#666'>Drive $($res.Drive) on $($env:COMPUTERNAME) has $($res.FreeGB) GB free of $($res.TotalGB) GB. LogBok has already removed its own old data.</p></div>"
+                [void](Send-LogBokMail -Subject ("لاگ‌بوک: فضای دیسکِ {0} کم است ({1} GB آزاد)" -f $env:COMPUTERNAME, $res.FreeGB) -Body $body -Html -Config $Config)
+                Set-Content -LiteralPath $mf -Value (Get-Date -Format s) -ErrorAction SilentlyContinue
+            } catch { }
+        }
+    }
+    return $res
 }
 
 Export-ModuleMember -Function *
