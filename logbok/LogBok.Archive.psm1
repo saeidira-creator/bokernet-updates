@@ -194,6 +194,11 @@ function Invoke-LBArchiveIngest {
     param($Config,[datetime]$Start)
     $dir = Get-LBArchiveDir -Config $Config
     $written = 0
+    # v2.1.27: never write the archive onto a nearly full disk (detection and alerts continue; the storage guard frees space)
+    try { if (Test-LBStorageCritical -Config $Config) {
+        $lf = Join-Path $dir 'paused-lowdisk.txt'
+        if (-not (Test-Path $lf) -or ((Get-Date) - (Get-Item $lf).LastWriteTime).TotalHours -ge 1) { try { Write-LogBokLog -Message 'انبارِ لاگ موقتاً متوقف شد: کمتر از 1 GB فضای آزاد | log archive paused: less than 1 GB free' -Level WARN -Config $Config } catch { }; try { Set-Content -LiteralPath $lf -Value (Get-Date -Format s) } catch { } }
+        return 0 } } catch { }
     # منابعِ لاگ: در حالت Collector از ForwardedEvents، وگرنه Security/System/Application
     $logs = if ($Config.CollectionMode -eq 'Collector') { @($Config.ForwardedLog) } else { @('Security','System','Application') }
     # لاگ‌های اضافیِ سفارشی از config (پارسرِ سفارشی) | custom extra logs
@@ -277,7 +282,7 @@ function Search-LBArchive {
             if (-not (Test-Path -LiteralPath $file)) { continue }
             foreach ($line in (Read-LBArchiveLines -File $file)) {
                 if ($results.Count -ge $Max) { break }
-                # پیش‌فیلترِ ارزان پیش از تجزیهٔ JSON | cheap pre-filter before JSON parse
+                # پیش‌فیلترِ ارزان پیش از تجزیه JSON | cheap pre-filter before JSON parse
                 if ($txtLow -and $txtLow -notmatch '[*?]' -and $line.ToLowerInvariant().IndexOf($txtLow) -lt 0) { continue }
                 $r = $null; try { $r = $line | ConvertFrom-Json } catch { continue }
                 $t = if ($r.t -is [datetime]) { $r.t } else {
@@ -288,7 +293,7 @@ function Search-LBArchive {
                 if ($t -lt $From -or $t -gt $To) { continue }
                 if ($Computer -and $r.host -notlike "*$Computer*") { continue }
                 if ($User -and $r.user -notlike "*$User*") { continue }
-                # شناسه رشته‌ای مقایسه می‌شود (شناسهٔ Syslog مثل SYS-CONFIG_I عددی نیست)
+                # شناسه رشته‌ای مقایسه می‌شود (شناسه Syslog مثل SYS-CONFIG_I عددی نیست)
                 if ($EventId -and "$($r.id)" -ne "$EventId") { continue }
                 if ($Text -and ("$($r.msg) $($r.user) $($r.host) $($r.ip)" -notlike "*$Text*")) { continue }
                 $results.Add($r)
@@ -318,7 +323,7 @@ function Search-LBArchiveQuery {
     return $out
 }
 
-# تبدیلِ عبارتِ کاربر به آرایهٔ توکن | tokenize query into a token array
+# تبدیلِ عبارتِ کاربر به آرایه توکن | tokenize query into a token array
 function ConvertTo-LBQueryExpr {
     param([string]$Query)
     $q = $Query -replace '&&',' AND ' -replace '\|\|',' OR '
@@ -332,7 +337,7 @@ function ConvertTo-LBQueryExpr {
         elseif ($tok -ceq 'AND' -or $tok -ceq 'OR' -or $tok -ceq 'NOT') { [void]$toks.Add(@{k=$tok.ToLower()}) }
         elseif ($tok -eq '!') { [void]$toks.Add(@{k='not'}) }
         elseif ($tok.Length -gt 1 -and $tok.StartsWith('!')) {
-            # «!admin» (بدونِ فاصله) = NOT admin — قبلاً «!admin» یک کلمهٔ معمولی حساب می‌شد
+            # «!admin» (بدونِ فاصله) = NOT admin — قبلاً «!admin» یک کلمه معمولی حساب می‌شد
             [void]$toks.Add(@{k='not'})
             $term = ($tok.Substring(1).Trim('"')).ToLower()
             $rx = [regex]::Escape($term) -replace '\\\*','.*' -replace '\\\?','.'
