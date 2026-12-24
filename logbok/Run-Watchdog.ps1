@@ -308,6 +308,9 @@ try {
     }
 } catch {}
 
+# 10a) نگهبانِ فضای دیسک | storage guard (v2.1.27): LogBok never fills the disk
+try { if ($cfg) { [void](Invoke-LBStorageGuard -Config $cfg) } } catch { }
+
 # 10b) VENDOR only: auto-publish to the internet feed when a publish flag is dropped
 #      (owner workflow writes dist\run-publish.flag after changing code/UI; this
 #       runs owner\publish-github.ps1 within one watchdog tick - no manual step).
@@ -332,10 +335,27 @@ try {
                     $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
                     $apTask = Register-ScheduledTask -TaskName 'LogBok AutoPublish' -Action $act -Trigger $trg -Principal $pri -Settings $set -Force -ErrorAction Stop
                 }
-            } catch { $apTask = $null }
+            } catch { $apTask = $null; $apErr = $_.Exception.Message }
+            if (-not $apTask -and ((Get-Date) - (Get-Item $flag).LastWriteTime).TotalMinutes -gt 5) {
+                try { Add-Content -Path (Join-Path $root 'logs\auto-publish-log.txt') -Encoding UTF8 -Value ("{0}  watchdog on {1}: publish flag waits, but the 'LogBok AutoPublish' task does not exist here (signed-in user: '{2}') {3}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:COMPUTERNAME, $u, $apErr) } catch { }
+            }
         }
         if ($apTask) {
-            try { if ([string](Get-ScheduledTask -TaskName 'LogBok AutoPublish').State -ne 'Running') { Start-ScheduledTask -TaskName 'LogBok AutoPublish' -ErrorAction Stop } } catch {}
+            # v2.1.27: the helper takes the flag within seconds. A flag still here after 5 minutes means it hangs (or its
+            # user is not signed in): restart it and write the reason to the log. A publish in progress has no flag, so it is never cut.
+            $apLog = Join-Path $root 'logs\auto-publish-log.txt'
+            try {
+                $apState = [string](Get-ScheduledTask -TaskName 'LogBok AutoPublish' -ErrorAction Stop).State
+                $apWait = ((Get-Date) - (Get-Item $flag -ErrorAction Stop).LastWriteTime).TotalMinutes
+                if ($apState -eq 'Running' -and $apWait -gt 5) { Stop-ScheduledTask -TaskName 'LogBok AutoPublish' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
+                if ($apState -ne 'Running' -or $apWait -gt 5) {
+                    Start-ScheduledTask -TaskName 'LogBok AutoPublish' -ErrorAction Stop; Start-Sleep -Seconds 3
+                    if ($apWait -gt 5 -and (Test-Path $flag)) {
+                        $apNow = Get-ScheduledTask -TaskName 'LogBok AutoPublish'; $apInf = $apNow | Get-ScheduledTaskInfo
+                        Add-Content -Path $apLog -Encoding UTF8 -Value ("{0}  watchdog on {1}: flag waiting {2} min, task was {3}, now {4}, last result 0x{5:X}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:COMPUTERNAME, [int]$apWait, $apState, $apNow.State, [int64]$apInf.LastTaskResult)
+                    }
+                }
+            } catch { try { Add-Content -Path $apLog -Encoding UTF8 -Value ("{0}  watchdog on {1}: helper could not start: {2}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:COMPUTERNAME, $_.Exception.Message) } catch { } }
         }
     }
     if ($apTask -or [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { }   # SYSTEM cannot decrypt the token - leave the flag for the helper
