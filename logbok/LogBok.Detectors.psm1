@@ -87,7 +87,7 @@ function Get-LBUserDataField {
 
 # کمکی: نامِ کلیدیِ سرویس و وضعیت از رویدادِ 7036/7031/7034
 #  پیامِ 7036 نامِ «نمایشی» دارد (مثلاً World Wide Web Publishing Service) نه W3SVC؛
-#  نامِ کلیدی در دادهٔ باینریِ رویداد است: «W3SVC/1» (1=متوقف، 4=در حال اجرا).
+#  نامِ کلیدی در داده باینریِ رویداد است: «W3SVC/1» (1=متوقف، 4=در حال اجرا).
 function Get-LBSvcInfo {
     param($Event)
     $key = $null; $state = $null; $disp = $null
@@ -201,7 +201,7 @@ function Invoke-DetectMassFile {
             $obj  = Get-LogBokEventField -Event $e -Name 'ObjectName'
             # 4660 فقط تأییدِ حذفِ همان handle در 4663 است و نامِ فایل ندارد → شمرده نمی‌شود
             if ($e.Id -eq 4660) { continue }
-            # عملیاتِ مخرب با مقایسهٔ بیتی (نه تطبیقِ متنی؛ 0x20000 نباید 0x2 حساب شود):
+            # عملیاتِ مخرب با مقایسه بیتی (نه تطبیقِ متنی؛ 0x20000 نباید 0x2 حساب شود):
             #  DELETE 0x10000 | WriteData 0x2 | AppendData 0x4 | WriteAttributes 0x100
             $m = 0
             try { $m = [Convert]::ToInt32(([string]$mask).Trim(), 16) } catch { continue }
@@ -238,7 +238,7 @@ function Invoke-DetectActiveDirectory {
         4740 = @{t='کاربر قفل (Lock) شد | User account locked out';               s='Critical'}
         4767 = @{t='کاربر از قفل خارج (Unlock) شد | User account unlocked';     s='Warning'}
         4723 = @{t='کاربر گذرواژه‌اش را تغییر داد | User changed own password';      s='Info'}
-        4724 = @{t='گذرواژهٔ کاربر ریست شد | User password reset';            s='Warning'}
+        4724 = @{t='گذرواژه کاربر ریست شد | User password reset';            s='Warning'}
         4728 = @{t='کاربر به گروه سراسری اضافه شد | User added to global group';     s='Warning'}
         4732 = @{t='کاربر به گروه محلی اضافه شد | User added to local group';       s='Warning'}
         4756 = @{t='کاربر به گروه جهانی اضافه شد | User added to universal group';      s='Warning'}
@@ -257,7 +257,7 @@ function Invoke-DetectActiveDirectory {
         4713 = @{t='سیاستِ Kerberos تغییر کرد | Kerberos policy changed';              s='Warning'}
         4719 = @{t='سیاستِ حسابرسیِ سیستم تغییر کرد | System audit policy changed';     s='Critical'; c='Tamper'}
         1102 = @{t='لاگِ امنیتی پاک شد | Security audit log cleared';                   s='Critical'; c='Tamper'}
-        4794 = @{t='گذرواژهٔ DSRM تنظیم شد | DSRM administrator password set';           s='Critical'; c='ADAttack'}
+        4794 = @{t='گذرواژه DSRM تنظیم شد | DSRM administrator password set';           s='Critical'; c='ADAttack'}
         4765 = @{t='SID History به حساب اضافه شد | SID History added to an account';     s='Critical'; c='ADAttack'}
         4766 = @{t='افزودنِ SID History ناموفق بود | SID History add attempt failed';    s='Warning';  c='ADAttack'}
     }
@@ -275,7 +275,7 @@ function Invoke-DetectActiveDirectory {
             if ($e.Id -in 4728,4732,4756) {
                 $sensitive = ($target -match 'Admin|Administrators|Domain Admins|Enterprise Admins|Schema Admins|Backup Operators|Account Operators') `
                     -or ($tsid -match '-512$|-519$|-518$|-548$|-551$|S-1-5-32-544$')
-                if ($sensitive) { $sev='Critical'; $title=("عضویت در گروه حسابرسی‌شدهٔ حساس «{0}» | added to SENSITIVE group '{0}'" -f $target) }
+                if ($sensitive) { $sev='Critical'; $title=("عضویت در گروه حسابرسی‌شده حساس «{0}» | added to SENSITIVE group '{0}'" -f $target) }
             }
             # ساخت کاربر محلی/دامنه → بحرانی (ایمیل فوری)
             if ($e.Id -eq 4720) { $sev='Critical' }
@@ -335,7 +335,7 @@ function Invoke-DetectBruteForce {
     $f = @()
     $th = [int]$Config.Thresholds.LogonFailurePerWindow; if ($th -lt 1) { $th = 10 }
     $spray = [int]$Config.Thresholds.PasswordSprayUsers; if ($spray -lt 2) { $spray = 5 }
-    # پنجرهٔ شمارش بلندتر از فاصلهٔ اجرا (۲ دقیقه)، تا حملهٔ آرام هم دیده شود؛ فقط وقتی تلاشِ تازه‌ای در این اجرا باشد هشدار می‌دهد
+    # پنجره شمارش بلندتر از فاصله اجرا (۲ دقیقه)، تا حمله آرام هم دیده شود؛ فقط وقتی تلاشِ تازه‌ای در این اجرا باشد هشدار می‌دهد
     # count over a longer window than the 2-minute run so slow attacks are caught; alert only when this run saw a new attempt
     $win = [int]$Config.Thresholds.LogonFailureWindowMinutes; if ($win -lt 1) { $win = 15 }
     $from = (Get-Date).AddMinutes(-$win); if ($Start -lt $from) { $from = $Start }
@@ -375,7 +375,7 @@ function Invoke-DetectBruteForce {
                 $p[0], $p[1], (& $j $g.ip), (& $j $g.port), (& $j $g.ws), (& $j $g.proto), (& $j $g.lt), (& $j $g.why), (& $j $g.proc), $win, $g.n,
                 $g.first.ToString('yyyy-MM-dd HH:mm:ss'), $g.last.ToString('yyyy-MM-dd HH:mm:ss'))
             $f += New-Finding -Category 'BruteForce' -Severity 'Critical' -Machine $p[0] -Time (Get-Date) `
-                -Title ("حملهٔ احتمالی ورود — {0} تلاشِ ناموفقِ {1} از {2} | possible logon attack — {0} failed attempts for {1} from {2}" -f $g.n, $p[1], $p[2]) `
+                -Title ("حمله احتمالی ورود — {0} تلاشِ ناموفقِ {1} از {2} | possible logon attack — {0} failed attempts for {1} from {2}" -f $g.n, $p[1], $p[2]) `
                 -Details $det -Key ("BF|{0}|{1}" -f $k, $g.first.ToString('yyyyMMddHH'))
         }
         # پاشیدنِ رمز: یک مبدأ، چند کاربرِ مختلف | password spray: one source, many different users
@@ -392,7 +392,7 @@ function Invoke-DetectBruteForce {
     return $f
 }
 
-# --------------------------------------------------- حملهٔ ورود SQL --
+# --------------------------------------------------- حمله ورود SQL --
 function Invoke-DetectSqlLogin {
     param($Config,[datetime]$Start)
     $f = @()
@@ -412,7 +412,7 @@ function Invoke-DetectSqlLogin {
         foreach ($ip in $byIp.Keys) {
             if ($byIp[$ip] -ge $th) {
                 $f += New-Finding -Category 'SqlLogin' -Severity 'Critical' -Machine $srv -Time (Get-Date) `
-                    -Title ("حملهٔ احتمالی به SQL — {0} ورود ناموفق از {1} | possible SQL attack — {0} failed logons from {1}" -f $byIp[$ip],$ip) `
+                    -Title ("حمله احتمالی به SQL — {0} ورود ناموفق از {1} | possible SQL attack — {0} failed logons from {1}" -f $byIp[$ip],$ip) `
                     -Details ("سرور SQL: {0}`nمبدأ: {1}`nتعداد ورود ناموفق (خطای 18456) در بازه: {2}" -f $srv,$ip,$byIp[$ip]) `
                     -Key ("SQL|{0}|{1}" -f $srv,$ip)
             }
@@ -428,7 +428,7 @@ function Invoke-DetectSqlLogin {
     return $f
 }
 
-# --------------------------------------------------- حملهٔ IIS (وب) --
+# --------------------------------------------------- حمله IIS (وب) --
 function Invoke-DetectIISAttack {
     param($Config,[datetime]$Start)
     $f = @()
@@ -472,7 +472,7 @@ function Invoke-DetectIISAttack {
         foreach ($ip in $byIp.Keys) {
             if ($byIp[$ip].err -ge $th) {
                 $f += New-Finding -Category 'IISAttack' -Severity 'Critical' -Machine $srv -Time (Get-Date) `
-                    -Title ("حملهٔ احتمالی به IIS — {0} خطای 4xx از {1} | possible IIS attack — {0} 4xx errors from {1}" -f $byIp[$ip].err,$ip) `
+                    -Title ("حمله احتمالی به IIS — {0} خطای 4xx از {1} | possible IIS attack — {0} 4xx errors from {1}" -f $byIp[$ip].err,$ip) `
                     -Details ("سرور IIS: {0}`nمبدأ: {1}`nخطای 4xx در بازه: {2}`nکل درخواست: {3}" -f $srv,$ip,$byIp[$ip].err,$byIp[$ip].total) `
                     -Key ("IIS|{0}|{1}" -f $srv,$ip)
             }
@@ -481,7 +481,7 @@ function Invoke-DetectIISAttack {
     return $f
 }
 
-# --------------------------------------------------- حملهٔ FTP --
+# --------------------------------------------------- حمله FTP --
 function Invoke-DetectFtpAttack {
     param($Config,[datetime]$Start)
     $f = @()
@@ -513,7 +513,7 @@ function Invoke-DetectFtpAttack {
         foreach ($ip in $byIp.Keys) {
             if ($byIp[$ip] -ge $th) {
                 $f += New-Finding -Category 'FtpAttack' -Severity 'Critical' -Machine $srv -Time (Get-Date) `
-                    -Title ("حملهٔ احتمالی به FTP — {0} ورود ناموفق از {1} | possible FTP attack — {0} failed logons from {1}" -f $byIp[$ip],$ip) `
+                    -Title ("حمله احتمالی به FTP — {0} ورود ناموفق از {1} | possible FTP attack — {0} failed logons from {1}" -f $byIp[$ip],$ip) `
                     -Details ("سرور FTP: {0}`nمبدأ: {1}`nورود ناموفق (530) در بازه: {2}" -f $srv,$ip,$byIp[$ip]) `
                     -Key ("FTP|{0}|{1}" -f $srv,$ip)
             }
@@ -529,7 +529,7 @@ function Invoke-DetectServiceState {
     $watch = 'W3SVC|MSSQL|SQLSERVERAGENT|LanmanServer|MpsSvc|WinDefend|Dnscache|NTDS|DHCPServer|Spooler'
     foreach ($s in (Get-LogBokSecuritySources -Config $Config)) {
         $log = if ($Config.CollectionMode -eq 'Collector') { $Config.ForwardedLog } else { 'System' }
-        # 7036 تغییر وضعیت ، 7031/7034 خاتمهٔ غیرمنتظره
+        # 7036 تغییر وضعیت ، 7031/7034 خاتمه غیرمنتظره
         $evts = Get-LogBokEvents -LogName $log -Id @(7036,7031,7034) -StartTime $Start -ComputerName $s.Computer -Config $Config
         $watchDisp = 'World Wide Web Publishing|SQL Server|Server$|Firewall|Microsoft Defender Antivirus Service|Windows Defender Antivirus|DNS Client|Active Directory Domain Services|DHCP Server|Print Spooler'
         foreach ($e in $evts) {
@@ -668,7 +668,7 @@ function Invoke-DetectFwGovernance {
             $lines = ($rules | Select-Object -First 25 | ForEach-Object { '• ' + ($_ -replace '\[Inbound/Allow\]', '[ورودی/مجاز | in/allow]' -replace '\[Outbound/Allow\]', '[خروجی/مجاز | out/allow]' -replace '\[Inbound/Block\]', '[ورودی/مسدود | in/block]' -replace '\[Outbound/Block\]', '[خروجی/مسدود | out/block]') }) -join "`n"
             if ($rules.Count -gt 25) { $lines += "`n… +" + ($rules.Count - 25) }
             $f += New-Finding -Category 'FwGovernance' -Severity 'Warning' -Machine $e.MachineName -Time $e.TimeCreated `
-                -Title ("{0} قاعدهٔ فایروالِ دستی (خارج از GPO) روی {1} | {0} manual firewall rule(s) outside GPO on {1}" -f $rules.Count, $e.MachineName) `
+                -Title ("{0} قاعده فایروالِ دستی (خارج از GPO) روی {1} | {0} manual firewall rule(s) outside GPO on {1}" -f $rules.Count, $e.MachineName) `
                 -Details ("{0}`nاین قواعد دستی روی خودِ سیستم ساخته شده‌اند (معمولاً هنگامِ نصبِ برنامه) و در GPO نیستند. اگر لازم‌اند کاری نکنید، یا این مورد را در کنسول «بی‌صدا» کنید؛ اگر ناشناخته‌اند، حذفشان کنید. | These rules were made on the computer itself (usually by a program installer) and are not in GPO. If they are needed do nothing, or Mute this item in the console; if unknown, remove them." -f $lines) `
                 -Key ("FWGOV|{0}|{1}" -f $e.MachineName,$e.RecordId)
         }
@@ -767,7 +767,7 @@ function Invoke-DetectADAttacks {
 
         # --- AS-REP Roasting: 4768 با رمزنگاریِ RC4 (preauth غیرفعال)
         foreach ($e in (Get-LogBokEvents -LogName $log -Id 4768 -StartTime $Start -ComputerName $s.Computer -Config $Config)) {
-            # نشانهٔ واقعیِ AS-REP Roasting: صدورِ TGT بدونِ پیش‌احراز (PreAuthType = 0)
+            # نشانه واقعیِ AS-REP Roasting: صدورِ TGT بدونِ پیش‌احراز (PreAuthType = 0)
             #  (RC4 به‌تنهایی در کلاینت‌های قدیمی عادی است و هشدارِ کاذب می‌دهد)
             $pre = Get-LogBokEventField -Event $e -Name 'PreAuthType'
             $st  = Get-LogBokEventField -Event $e -Name 'Status'
@@ -786,7 +786,7 @@ function Invoke-DetectADAttacks {
             if ($props -and ($props -match $replGuids) -and $subj -and $subj -notmatch '\$$|MSOL_') {
                 $f += New-Finding -Category 'ADAttack' -Severity 'Critical' -Machine $e.MachineName -Time $e.TimeCreated `
                     -Title 'DCSync مشکوک — درخواستِ حقِ تکرارِ دامنه | suspected DCSync' `
-                    -Details ("کاربر: {0} درخواستِ Directory-Replication داد (نشانهٔ سرقتِ اعتبارنامه).`nسیستم: {1}" -f $subj,$e.MachineName) `
+                    -Details ("کاربر: {0} درخواستِ Directory-Replication داد (نشانه سرقتِ اعتبارنامه).`nسیستم: {1}" -f $subj,$e.MachineName) `
                     -Key ("ADATK|DCSYNC|{0}|{1}" -f $e.MachineName,$e.RecordId)
             }
         }
@@ -876,7 +876,7 @@ function Invoke-DetectGPO {
 # ================== تغییرِ مجوزِ فایل/پوشه (ACL) — رویدادِ 4670 ==================
 function Invoke-DetectFileACL {
     param($Config,[datetime]$Start)
-    # فقط فایل/پوشه/رجیستری با نامِ واقعی؛ مسیرهای سیستمی و پوشهٔ خودِ لاگ‌بوک نادیده؛
+    # فقط فایل/پوشه/رجیستری با نامِ واقعی؛ مسیرهای سیستمی و پوشه خودِ لاگ‌بوک نادیده؛
     # تغییراتِ هم‌زمانِ یک کاربر روی یک پوشه در «یک» یافته جمع می‌شوند (مثلِ DataSecurity Plus)
     # only real file/folder/registry objects; noisy system paths and LogBok's own folder ignored;
     # one finding per user + folder + run, with a count
@@ -982,7 +982,7 @@ function Invoke-DetectMemberServer {
             $msg = Get-LogBokEventField -Event $e -Name 'ScriptBlockText'
             if (-not $msg) { $msg = ''; try { $msg = [string]$e.Message } catch {} }
             if ($msg -match 'LogBok\.Detectors|Invoke-DetectMemberServer') { continue }
-            # نصب‌کنندهٔ تأییدشدهٔ خودِ لاگ‌بوک: هشدارِ بحرانی نه، فقط ثبتِ سطحِ پایین | LogBok's own verified installer: low-severity note, not Critical
+            # نصب‌کننده تأییدشده خودِ لاگ‌بوک: هشدارِ بحرانی نه، فقط ثبتِ سطحِ پایین | LogBok's own verified installer: low-severity note, not Critical
             $wc = 'Net\.Web' + 'Client'; $dd = 'Download' + 'Data'; $ix = 'i' + 'ex'   # fragments: avoid AV false-positive on this file
             $lbLine = "^\`$b=\(New-Object $wc\)\.$dd\('http://[A-Za-z0-9_.\-]+:\d+/install\.ps1\?t=[0-9a-f]{16,96}'\);if\(\[BitConverter\]::ToString\(\[Security\.Cryptography\.SHA256\]::Create\(\)\.ComputeHash\(\`$b\)\)\.Replace\('-',''\) -eq '[0-9A-F]{64}'\)\{$ix \(\[Text\.Encoding\]::UTF8\.GetString\(\`$b\)\)\}else\{Write-Host '[^']*' -ForegroundColor Red\}\s*$"
             $suspBoot = (@('EncodedCommand', ('FromBase64' + 'String'), ('Download' + 'String'), ('Invoke-' + 'Expression'), '\bIEX\b', 'Reflection', ('Virtual' + 'Alloc'), ('Mi' + 'mikatz'), ('sek' + 'urlsa'), ('Shell' + 'code'), 'Amsi') -join '|')
@@ -991,7 +991,7 @@ function Invoke-DetectMemberServer {
 
                 $f += New-Finding -Category 'MemberServer' -Severity 'Info' -Machine $e.MachineName -Time $e.TimeCreated `
                     -Title 'نصبِ ایجنتِ لاگ‌بوک اجرا شد | LogBok agent installer ran' `
-                    -Details ("سیستم: {0}`nنصب‌کنندهٔ تأییدشدهٔ لاگ‌بوک (SHA-256) اجرا شد. اگر شما نصب نکرده‌اید بررسی کنید." -f $e.MachineName) `
+                    -Details ("سیستم: {0}`nنصب‌کننده تأییدشده لاگ‌بوک (SHA-256) اجرا شد. اگر شما نصب نکرده‌اید بررسی کنید." -f $e.MachineName) `
                     -Key ("MSRV|PSLB|{0}|{1}" -f $e.MachineName,$e.RecordId)
                 continue
             }
@@ -1010,7 +1010,7 @@ function Invoke-DetectMemberServer {
                 $psSev = $null; $why = ''
                 if ($hasS) { $psSev = 'Critical'; $why = 'ابزارِ حمله، دورزدنِ AMSI یا تزریقِ کد | attack tool, AMSI bypass or code injection' }
                 elseif ($hasD -and ($hasE -or $hasL)) { $psSev = 'Critical'; $why = 'دانلود و اجرای مستقیمِ کد از اینترنت/شبکه | downloads code and runs it directly' }
-                elseif ($hasL -and $hasB) { $psSev = 'Critical'; $why = 'بارگذاریِ برنامهٔ رمزگذاری‌شده در حافظه | loads an encoded program into memory' }
+                elseif ($hasL -and $hasB) { $psSev = 'Critical'; $why = 'بارگذاریِ برنامه رمزگذاری‌شده در حافظه | loads an encoded program into memory' }
                 elseif ($hasB -and $hasE) { $psSev = 'Warning'; $why = 'کدِ رمزگذاری‌شده را باز و اجرا می‌کند (پنهان‌سازی) | decodes hidden code and runs it' }
                 elseif ($hasD -and $msgChk -match 'EncodedCommand') { $psSev = 'Warning'; $why = 'دستورِ رمزگذاری‌شده همراه با دانلود | encoded command together with a download' }
                 if (-not $psSev) { continue }
@@ -1044,7 +1044,7 @@ function Invoke-DetectMemberServer {
     return $f
 }
 
-# ------------------------------------- اجرای همهٔ آشکارسازهای فعال --
+# ------------------------------------- اجرای همه آشکارسازهای فعال --
 function Invoke-DetectAppControl {
     param($Config,[datetime]$Start)
     $f = @()
@@ -1132,11 +1132,11 @@ function Invoke-DetectProcesses {
                             if (-not (Get-Command Add-LBAgentAction -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.Endpoint.psm1') -DisableNameChecking -Global -ErrorAction Stop }
                             [void](Add-LBAgentAction -StateDir $sd -Hosts @($hostN) -Type 'kill-pid' -Arguments @{ pid = [int]$p.p; tree = $true } -By 'LogBok (auto)')
                             if ($x) { [void](Add-LBAgentAction -StateDir $sd -Hosts @($hostN) -Type 'quarantine-file' -Arguments @{ path = $x } -By 'LogBok (auto)') }
-                            $resp = "`nپاسخِ خودکار | automatic response: توقفِ درختِ پردازه و قرنطینهٔ فایل | process tree stopped and file quarantined"
+                            $resp = "`nپاسخِ خودکار | automatic response: توقفِ درختِ پردازه و قرنطینه فایل | process tree stopped and file quarantined"
                         } catch { $resp = "`nپاسخِ خودکار ناموفق | automatic response failed: $($_.Exception.Message)" }
                     }
                     $f += New-Finding -Category 'Malware' -Severity 'Critical' -Machine $hostN -Time $now `
-                        -Title ("برنامهٔ مخربِ شناخته‌شده در حالِ اجرا — {0} | known-malicious program running — {0}{1}" -f $p.n, $(if ($ioc[$h]) { " ($($ioc[$h]))" } else { '' })) `
+                        -Title ("برنامه مخربِ شناخته‌شده در حالِ اجرا — {0} | known-malicious program running — {0}{1}" -f $p.n, $(if ($ioc[$h]) { " ($($ioc[$h]))" } else { '' })) `
                         -Details ($det + $resp) -Key ("IOC|$hostN|$h")
                 }
                 continue
@@ -1150,7 +1150,7 @@ function Invoke-DetectProcesses {
                 continue
             }
             if ($x -and $x -match $userDirs -and @('NotSigned', 'NotTrusted', 'UnknownError', 'Unknown') -contains [string]$p.sg) {
-                if (& $isNew "unsigned|$hostN|$h") { $f += New-Finding -Category 'Behavior' -Severity 'Warning' -Machine $hostN -Time $now -Title ("برنامهٔ بدونِ امضا از پوشهٔ کاربر اجرا شده — {0} | unsigned program running from a user folder — {0}" -f $p.n) -Details $det -Key ("UNSIGNED|$hostN|$h") }
+                if (& $isNew "unsigned|$hostN|$h") { $f += New-Finding -Category 'Behavior' -Severity 'Warning' -Machine $hostN -Time $now -Title ("برنامه بدونِ امضا از پوشه کاربر اجرا شده — {0} | unsigned program running from a user folder — {0}" -f $p.n) -Details $det -Key ("UNSIGNED|$hostN|$h") }
             }
         }
     }
