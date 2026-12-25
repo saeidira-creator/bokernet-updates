@@ -289,7 +289,8 @@ function Invoke-LBServerUpdateCore {
     }
 
     # فقط فایل‌های مجاز (کد + رابطِ وب)؛ هر چیزِ دیگری نادیده گرفته می‌شود
-    $allow = '^(LogBok\.[\w.]+\.psm1|Run-[\w-]+\.ps1|Search-Logs\.ps1|compliance-templates\.psd1|Web\\(app\.js|app\.css|index\.html|logo\.svg))$'
+    # LogBok.exe (compiled program): accepted from v2.1.31 on, so that a later version can deliver it
+    $allow = '^(LogBok\.exe|LogBok\.[\w.]+\.psm1|Run-[\w-]+\.ps1|Search-Logs\.ps1|compliance-templates\.psd1|Web\\(app\.js|app\.css|index\.html|logo\.svg))$'
     $root = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
     $staged = @(); $failed = 0
     foreach ($p in $remote.Files.PSObject.Properties) {
@@ -324,7 +325,13 @@ function Invoke-LBServerUpdateCore {
     }
     # اعمال (جابه‌جایی همه) | apply
     $applied = @()
-    foreach ($s in $staged) { try { Move-Item -LiteralPath $s.tmp -Destination $s.dst -Force -ErrorAction Stop; $applied += $s } catch { break } }
+    foreach ($s in $staged) {
+        try {
+            # a running program cannot be overwritten, but it can be renamed
+            if ($s.name -like '*.exe' -and (Test-Path -LiteralPath $s.dst)) { $of = "$($s.dst).old"; Remove-Item -LiteralPath $of -Force -ErrorAction SilentlyContinue; if (Test-Path -LiteralPath $of) { $of = "$($s.dst).$((Get-Date).Ticks).old" }; Move-Item -LiteralPath $s.dst -Destination $of -Force -ErrorAction Stop }
+            Move-Item -LiteralPath $s.tmp -Destination $s.dst -Force -ErrorAction Stop; $applied += $s
+        } catch { break }
+    }
 
     # بررسیِ سلامت: ماژول‌های حیاتی باید بدونِ خطا تجزیه شوند | health check
     $healthy = $true; $badmsg = ''
