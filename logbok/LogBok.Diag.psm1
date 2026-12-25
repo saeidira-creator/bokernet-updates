@@ -72,6 +72,17 @@ function New-LBDiagReport {
         }
     } catch { Add ('disk info failed: ' + $_.Exception.Message) }
     Add ''
+    Add '== compiled program (LogBok.exe) =='
+    try {
+        $ej = Join-Path $sd 'engine.json'
+        if (Test-Path $ej) {
+            $eo = [IO.File]::ReadAllText($ej) | ConvertFrom-Json
+            Add ('status: {0}  computer: {1}  antivirus: {2}  since: {3}  step: {4}' -f $eo.status, $eo.computer, $eo.av, $eo.since, $eo.step); Add ('detail: ' + (([string]$eo.detail) -replace '\s+', ' '))
+            foreach ($pp in $eo.jobs.PSObject.Properties) { Add ('  {0,-13} {1,-7} ok={2} fail={3} {4}' -f $pp.Name, $pp.Value.mode, $pp.Value.ok, $pp.Value.fail, $pp.Value.why) }
+        } else { Add '(not started yet)' }
+        $rt = Join-Path $sd 'realtime-timing.json'; if (Test-Path $rt) { Add ('last 2-minute run: ' + ([IO.File]::ReadAllText($rt) -replace '\s+', ' ')) }
+    } catch { Add ('(' + $_.Exception.Message + ')') }
+    Add ''
     Add '== update / state files =='
     foreach ($n in 'version.txt', 'update-status.txt', 'update-last.txt', 'last-integrity.txt', 'update-downgrade.txt', 'update-key-status.txt') {
         $p = Join-Path $sd $n
