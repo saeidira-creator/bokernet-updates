@@ -15,6 +15,10 @@ Add-Type -AssemblyName System.Web -ErrorAction SilentlyContinue
 function Enc($s){ if($null -eq $s){return ''}; return [System.Net.WebUtility]::HtmlEncode([string]$s) }
 
 $cfg = Get-LogBokConfig
+$isEn = ([string]$cfg.Language -eq 'en')
+function L($fa, $en) { if ($isEn) { $en } else { $fa } }
+Import-Module (Join-Path $root 'LogBok.Lang.psm1') -Force -DisableNameChecking
+function One($s) { ConvertTo-LBOneLang ([string]$s) $(if ($isEn) { 'en' } else { 'fa' }) }
 $lic = Test-LogBokLicense -Config $cfg
 if (-not $lic.Valid) { Write-Host "License invalid ($($lic.Reason)) — aborted." -ForegroundColor Red; return }
 
@@ -42,9 +46,9 @@ function Test-CatActive($c){
 }
 
 $tplFile = Join-Path $root 'compliance-templates.psd1'
-if (-not (Test-Path $tplFile)) { throw "قالبِ انطباق یافت نشد: compliance-templates.psd1" }
+if (-not (Test-Path $tplFile)) { throw "Compliance template not found: compliance-templates.psd1" }
 $tpls = Import-PowerShellDataFile -Path $tplFile
-if (-not $tpls.ContainsKey($Framework)) { throw "چارچوبِ ناشناخته: $Framework" }
+if (-not $tpls.ContainsKey($Framework)) { throw "Unknown framework: $Framework" }
 $tpl = $tpls[$Framework]
 
 $start = (Get-Date).AddDays(-$Days)
@@ -63,45 +67,22 @@ foreach ($ctl in $tpl.Controls) {
     $active = $true
     foreach($c in $ctl.cats){ if(-not (Test-CatActive $c)){ $active=$false } }
     if ($active) { $covered++ }
-    $state = if (-not $active) { @{t='پایش غیرفعال';c='#D64550'} }
-             elseif ($crit -gt 0) { @{t="$crit یافتهٔ بحرانی";c='#B7791F'} }
-             elseif ($n -gt 0) { @{t="$n یافته";c='#B7791F'} }
-             else { @{t='بدون یافته (پایش فعال)';c='#0E8F79'} }
-    $rows += "<tr><td class='id'>$(Enc $ctl.id)</td><td>$(Enc $ctl.name)</td><td class='mut'>$([string]::Join('، ',$ctl.cats))</td><td style='color:$($state.c);white-space:nowrap'>$($state.t)</td></tr>"
+    $state = if (-not $active) { @{t=(L 'پایش غیرفعال' 'Monitoring off');c='#D64550'} }
+             elseif ($crit -gt 0) { @{t=(L "$crit یافته بحرانی" "$crit critical finding(s)");c='#B7791F'} }
+             elseif ($n -gt 0) { @{t=(L "$n یافته" "$n finding(s)");c='#B7791F'} }
+             else { @{t=(L 'بدون یافته (پایش فعال)' 'No findings (monitoring on)');c='#0E8F79'} }
+    $rows += "<tr><td class='id'>$(Enc $ctl.id)</td><td>$(Enc (One $ctl.name))</td><td class='mut'>$(Enc ((@($ctl.cats) | ForEach-Object { Get-LBCategoryTitle -Category $_ -Config $cfg }) -join (L '، ' ', ')))</td><td style='color:$($state.c);white-space:nowrap'>$($state.t)</td></tr>"
 }
 $pct = [int]($covered*100/[Math]::Max(1,$tpl.Controls.Count))
 
-$html=@"
-<!DOCTYPE html><html dir="rtl" lang="fa"><head><meta charset="utf-8">
-<title>گزارش انطباق — $($tpl.Title)</title>
-<style>
- body{font-family:Vazirmatn,'Segoe UI',Tahoma,sans-serif;direction:rtl;color:#13272B;background:#f4f6f8;margin:0;padding:24px;line-height:1.8}
- .sheet{max-width:900px;margin:0 auto;background:#fff;border-radius:14px;padding:34px 40px;box-shadow:0 2px 12px #0001}
- .hd{display:flex;align-items:center;gap:12px;border-bottom:2px solid $($brand.Brass);padding-bottom:16px;margin-bottom:8px}
- .hd .t{font-size:20px;font-weight:700;color:$ink} .hd .s{font-size:13px;color:#667}
- .sum{display:flex;gap:16px;margin:18px 0}
- .kpi{flex:1;background:#f6f8fa;border-radius:10px;padding:14px;text-align:center}
- .kpi .v{font-size:26px;font-weight:700}.kpi .l{font-size:12px;color:#667}
- table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
- th,td{text-align:right;padding:8px 8px;border-bottom:1px solid #e3e8ea} th{background:$ink;color:#fff;font-weight:500;font-size:12px}
- .id{font-weight:600;white-space:nowrap} .mut{color:#889;font-size:12px}
- .foot{color:#99a;font-size:11px;margin-top:20px}
-</style></head><body><div class="sheet">
-  <div class="hd">
-    <svg width="40" height="40" viewBox="8 8 48 48" aria-hidden="true"><rect x="14" y="12" width="36" height="40" rx="4.5" fill="none" stroke="$($brand.Brass)" stroke-width="2.4"/><line x1="22" y1="12" x2="22" y2="52" stroke="$($brand.Brass)" stroke-width="1.5"/><line x1="27" y1="21" x2="45" y2="21" stroke="$($brand.Brass)" stroke-width="2.3" stroke-linecap="round"/><polyline points="27,30 31,30 34,23 38,38 41,30 45,30" fill="none" stroke="$($brand.Mint)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <div><div class="t">گزارش انطباق — $(Enc $tpl.Title)</div><div class="s">بازهٔ $Days روز اخیر · تاریخ: $((Get-Date).ToString('yyyy-MM-dd HH:mm',[Globalization.CultureInfo]::InvariantCulture))</div></div>
-  </div>
-  <div class="sum">
-    <div class="kpi"><div class="v" style="color:$ink">$pct%</div><div class="l">پوششِ کنترل‌ها</div></div>
-    <div class="kpi"><div class="v">$($tpl.Controls.Count)</div><div class="l">کل کنترل‌ها</div></div>
-    <div class="kpi"><div class="v" style="color:#0E8F79">$covered</div><div class="l">تحت‌پوشش</div></div>
-  </div>
-  <table><thead><tr><th>کنترل</th><th>شرح</th><th>دسته‌های پایش</th><th>وضعیت</th></tr></thead><tbody>$rows</tbody></table>
-  <p class="foot">این گزارش شواهدِ پایشِ خودکار است و جایگزینِ ممیزیِ رسمی نیست. © BokerNet — $($brand.NameEn)</p>
-</div></body></html>
-"@
+Import-Module (Join-Path $root 'LogBok.ReportTheme.psm1') -Force -DisableNameChecking
+$nowT = (Get-Date).ToString('yyyy-MM-dd HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+$rowsT = $rows -replace "<td class='id'>","<td style='font-weight:700;white-space:nowrap'>" -replace "<td class='mut'>","<td style='color:#6B7690'>" -replace '<td>',"<td style=''>" -replace "<td style='","<td style='padding:7px 10px;text-align:$(if ($isEn) { 'left' } else { 'right' });border-bottom:1px solid #E3E9F2;font-size:13px;line-height:20px;"
+$tb = "<table width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:8px;font-family:Vazirmatn,Segoe UI,Tahoma,sans-serif;color:#1F2B46'><tr>" + (((L 'کنترل' 'Control'),(L 'شرح' 'Description'),(L 'دسته‌های پایش' 'Monitored categories'),(L 'وضعیت' 'Status') | ForEach-Object { "<th style='background:#EDF2FA;padding:8px 10px;text-align:$(if ($isEn) { 'left' } else { 'right' });font-size:13px;color:#14213D'>$_</th>" }) -join '') + "</tr>$rowsT</table><p style='color:#6B7690;font-size:12px'>$(L 'این گزارش شواهد پایش خودکار است و جایگزین ممیزی رسمی نیست.' 'This report is evidence from automatic monitoring; it does not replace a formal audit.')</p>"
+$body = (New-LBThemeKpis -En:$isEn -Items @(@{kind='ok';v="$pct%";l=(L 'پوشش کنترل‌ها' 'Control coverage');d='&nbsp;'},@{kind='info';v=$tpl.Controls.Count;l=(L 'کل کنترل‌ها' 'Controls');d='&nbsp;'},@{kind='warn';v=$covered;l=(L 'تحت پوشش' 'Covered');d='&nbsp;'})) + (New-LBThemeGap) + (New-LBThemeCard -En:$isEn -Icon 'c_doc' -Title (L 'کنترل‌ها' 'Controls') -Body $tb)
+$html = New-LBThemePage -En:$isEn -Title @((L 'گزارش ' 'Compliance '),(L 'انطباق' 'Report')) -Subtitle (One $tpl.Title) -Meta @(@{icon='cal';v=$nowT;l=(L "بازه $Days روز اخیر" "Last $Days days")},@{icon='srv';v=[string]$env:COMPUTERNAME;l=(L 'سرور گزارش' 'Report server')}) -Body $body
 if (-not (Test-Path $cfg.Paths.Reports)) { New-Item -ItemType Directory -Path $cfg.Paths.Reports -Force | Out-Null }
 $out = Join-Path $cfg.Paths.Reports ("Compliance_{0}_{1}.html" -f $Framework,(Get-Date).ToString('yyyy-MM-dd_HH-mm',[Globalization.CultureInfo]::InvariantCulture))
-$html | Set-Content -Path $out -Encoding UTF8
-Write-Host "گزارش انطباق ساخته شد | Compliance report: $out" -ForegroundColor Green
-if (-not $NoMail) { try { Send-LogBokMail -Subject "گزارش انطباق $Framework — پوشش $pct%" -Body $html -Html -Attachments @($out) -Config $cfg | Out-Null } catch {} }
+ConvertTo-LBThemeFile -Html $html -Root $root | Set-Content -Path $out -Encoding UTF8
+Write-Host "$(L 'گزارش انطباق ساخته شد' 'Compliance report'): $out" -ForegroundColor Green
+if (-not $NoMail) { try { Send-LogBokMail -Subject (L "گزارش انطباق ${Framework}: پوشش $pct%" "$Framework compliance report: $pct% covered") -Body $html -Html -Attachments @($out) -Config $cfg | Out-Null } catch {} }
