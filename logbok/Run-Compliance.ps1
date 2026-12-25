@@ -53,8 +53,14 @@ $tpl = $tpls[$Framework]
 
 $start = (Get-Date).AddDays(-$Days)
 $findings = @()
-try { $findings = Invoke-LogBokDetectors -Config $cfg -Start $start } catch {}
-if ($cfg.Enabled.Behavior -ne $false) { try { Import-Module (Join-Path $root 'LogBok.Behavior.psm1') -Force; $findings += Get-LogBokAnomalies -Config $cfg -Start $start } catch {} }
+# the same period is checked once for all frameworks, within a 30-minute budget (Windows stops the job after one hour)
+if (-not $global:LBDeadline) { $global:LBDeadline = (Get-Date).AddMinutes(30); $global:LBDeadlineHit = $false }
+if ($global:LBCompCache -and $global:LBCompCache.Days -eq $Days) { $findings = @($global:LBCompCache.Items) }
+else {
+try { $findings = @(Invoke-LogBokDetectors -Config $cfg -Start $start) } catch { Write-LogBokLog -Message "خطا در آشکارسازها | detectors failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
+if ($cfg.Enabled.Behavior -ne $false -and (Get-Date) -lt $global:LBDeadline) { try { Import-Module (Join-Path $root 'LogBok.Behavior.psm1') -Force; $findings += Get-LogBokAnomalies -Config $cfg -Start $start } catch {} }
+$global:LBCompCache = @{ Days = $Days; Items = @($findings) }
+}
 
 $brand = if ($cfg.Brand) { $cfg.Brand } else { @{ NameEn='LogBok'; Brass='#C9A24B'; Mint='#4FD1B5'; InkTeal='#0E2529' } }
 $ink = if ($brand.InkTeal) { $brand.InkTeal } else { '#0E2529' }
@@ -78,7 +84,7 @@ $pct = [int]($covered*100/[Math]::Max(1,$tpl.Controls.Count))
 Import-Module (Join-Path $root 'LogBok.ReportTheme.psm1') -Force -DisableNameChecking
 $nowT = (Get-Date).ToString('yyyy-MM-dd HH:mm',[Globalization.CultureInfo]::InvariantCulture)
 $rowsT = $rows -replace "<td class='id'>","<td style='font-weight:700;white-space:nowrap'>" -replace "<td class='mut'>","<td style='color:#6B7690'>" -replace '<td>',"<td style=''>" -replace "<td style='","<td style='padding:7px 10px;text-align:$(if ($isEn) { 'left' } else { 'right' });border-bottom:1px solid #E3E9F2;font-size:13px;line-height:20px;"
-$tb = "<table width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:8px;font-family:Vazirmatn,Segoe UI,Tahoma,sans-serif;color:#1F2B46'><tr>" + (((L 'کنترل' 'Control'),(L 'شرح' 'Description'),(L 'دسته‌های پایش' 'Monitored categories'),(L 'وضعیت' 'Status') | ForEach-Object { "<th style='background:#EDF2FA;padding:8px 10px;text-align:$(if ($isEn) { 'left' } else { 'right' });font-size:13px;color:#14213D'>$_</th>" }) -join '') + "</tr>$rowsT</table><p style='color:#6B7690;font-size:12px'>$(L 'این گزارش شواهد پایش خودکار است و جایگزین ممیزی رسمی نیست.' 'This report is evidence from automatic monitoring; it does not replace a formal audit.')</p>"
+$tb = "<table width='100%' cellpadding='0' cellspacing='0' border='0' style='margin-top:8px;font-family:Vazirmatn,Segoe UI,Tahoma,sans-serif;color:#1F2B46'><tr>" + (((L 'کنترل' 'Control'),(L 'شرح' 'Description'),(L 'دسته‌های پایش' 'Monitored categories'),(L 'وضعیت' 'Status') | ForEach-Object { "<th style='background:#EDF2FA;padding:8px 10px;text-align:$(if ($isEn) { 'left' } else { 'right' });font-size:13px;color:#14213D'>$_</th>" }) -join '') + "</tr>$rowsT</table><p style='color:#6B7690;font-size:12px'>$(L 'این گزارش شواهد پایش خودکار است و جایگزین ممیزی رسمی نیست.' 'This report is evidence from automatic monitoring; it does not replace a formal audit.')$(if ($global:LBDeadlineHit) { ' ' + (L 'این گزارش کامل نیست: بخشی از رویدادها در زمان مجاز بررسی نشد.' 'This report is incomplete: some events were not checked in the time allowed.') })</p>"
 $body = (New-LBThemeKpis -En:$isEn -Items @(@{kind='ok';v="$pct%";l=(L 'پوشش کنترل‌ها' 'Control coverage');d='&nbsp;'},@{kind='info';v=$tpl.Controls.Count;l=(L 'کل کنترل‌ها' 'Controls');d='&nbsp;'},@{kind='warn';v=$covered;l=(L 'تحت پوشش' 'Covered');d='&nbsp;'})) + (New-LBThemeGap) + (New-LBThemeCard -En:$isEn -Icon 'c_doc' -Title (L 'کنترل‌ها' 'Controls') -Body $tb)
 $html = New-LBThemePage -En:$isEn -Title @((L 'گزارش ' 'Compliance '),(L 'انطباق' 'Report')) -Subtitle (One $tpl.Title) -Meta @(@{icon='cal';v=$nowT;l=(L "بازه $Days روز اخیر" "Last $Days days")},@{icon='srv';v=[string]$env:COMPUTERNAME;l=(L 'سرور گزارش' 'Report server')}) -Body $body
 if (-not (Test-Path $cfg.Paths.Reports)) { New-Item -ItemType Directory -Path $cfg.Paths.Reports -Force | Out-Null }
