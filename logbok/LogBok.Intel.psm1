@@ -86,8 +86,8 @@ function Add-LBIntel {
     if ($ip) {
         $info = Get-LBIpInfo -Config $Config -Ip $ip
         if ($info -and $info.Scope -eq 'public') {
-            $ab = if ($null -ne $info.Abuse) { " | شهرت(Abuse): $($info.Abuse)%" } else { '' }
-            $Finding.Details = "$($Finding.Details)`nمبدأ $ip → کشور: $($info.Country)$ab"
+            $ab = if ($null -ne $info.Abuse) { "`nامتیاز بدنامی | Abuse score: $($info.Abuse)%" } else { '' }
+            $Finding.Details = "$($Finding.Details)`nکشور مبدأ $ip | Country of ${ip}: $($info.Country)$ab"
         }
     }
     return $Finding
