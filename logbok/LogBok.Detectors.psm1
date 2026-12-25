@@ -1235,6 +1235,12 @@ function Invoke-LogBokDetectors {
     if ($en.MassFile)     { $all += Invoke-LBDetectorSafe 'Invoke-DetectMassFile' { Invoke-DetectMassFile -Config $Config -Start $Start } $Config }
     if ($en.ActiveDir)    { $all += Invoke-LBDetectorSafe 'Invoke-DetectActiveDirectory' { Invoke-DetectActiveDirectory -Config $Config -Start $Start } $Config }
     if ($en.BruteForce)   { $all += Invoke-LBDetectorSafe 'Invoke-DetectBruteForce' { Invoke-DetectBruteForce -Config $Config -Start $Start } $Config }
+    if ($en.Behavior -ne $false) {
+        $all += Invoke-LBDetectorSafe 'Invoke-DetectAdminWatch' {
+            if (-not (Get-Command Invoke-DetectAdminWatch -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.AdminWatch.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+            Invoke-DetectAdminWatch -Config $Config -Start $Start
+        } $Config
+    }
     if ($en.SqlLogin)     { $all += Invoke-LBDetectorSafe 'Invoke-DetectSqlLogin' { Invoke-DetectSqlLogin -Config $Config -Start $Start } $Config }
     if ($en.IISAttack)    { $all += Invoke-LBDetectorSafe 'Invoke-DetectIISAttack' { Invoke-DetectIISAttack -Config $Config -Start $Start } $Config }
     if ($en.FtpAttack)    { $all += Invoke-LBDetectorSafe 'Invoke-DetectFtpAttack' { Invoke-DetectFtpAttack -Config $Config -Start $Start } $Config }
