@@ -41,7 +41,7 @@ function ConvertTo-LBHtml {
 # --- config loading --------------------------------------------------------
 function Get-LogBokConfig {
     param([string]$Path = (Join-Path $script:Root 'config.psd1'), [switch]$Raw)
-    if (-not (Test-Path $Path)) { throw "فایل پیکربندی یافت نشد: $Path" }
+    if (-not (Test-Path $Path)) { throw "Configuration file not found: $Path" }
     $cfg = Import-PowerShellDataFile -Path $Path
     if ($Raw) { return $cfg }
     # settings saved from the web/console (state\settings.json) overlay the config,
@@ -49,6 +49,8 @@ function Get-LogBokConfig {
     $sd = Get-LBStateDir -Config $cfg -Root (Split-Path -Parent $Path)
     try { $cfg = Merge-LBSettingsOverlay -Config $cfg -StateDir $sd } catch { }
     try { $cfg = Merge-LBTargetsIntoConfig -Config $cfg -StateDir $sd } catch { }
+    # one language only: 'en' or 'fa' (the former 'both' means Persian)
+    try { if ([string]$cfg.Language -ne 'en') { $cfg['Language'] = 'fa' } } catch { }
     return $cfg
 }
 
@@ -315,6 +317,14 @@ function Get-LBUnreachableHosts {
 }
 
 # --- internal engine log ---------------------------------------------------
+# a bilingual text in the language of the interface (LogBok.Lang.psm1); the text itself if that is not possible
+function Get-LBOne {
+    param([string]$Text, $Config)
+    try {
+        if (-not (Get-Command ConvertTo-LBOneLang -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.Lang.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+        return (ConvertTo-LBOneLang $Text $(if ($Config -and [string]$Config.Language -eq 'en') { 'en' } else { 'fa' }))
+    } catch { return $Text }
+}
 function Write-LogBokLog {
     param(
         [Parameter(Mandatory)][string]$Message,
@@ -323,6 +333,7 @@ function Write-LogBokLog {
     )
     try {
         if (-not $Config) { $Config = Get-LogBokConfig }
+        $Message = Get-LBOne $Message $Config
         $dir = $Config.Paths.Logs
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         $file = Join-Path $dir ("logbok-{0}.log" -f (Get-LBDate))
@@ -424,7 +435,7 @@ function Get-LogBokMailCredential {
             foreach ($ch in $plain.ToCharArray()) { $sec.AppendChar($ch) }
             $plain = $null
             return New-Object System.Management.Automation.PSCredential($User, $sec)
-        } catch { Write-LogBokLog -Message "خواندن smtp.sec ناموفق: $($_.Exception.Message)" -Level WARN }
+        } catch { Write-LogBokLog -Message "خواندن گذرواژه ایمیل ناموفق بود | reading smtp.sec failed: $($_.Exception.Message)" -Level WARN }
     }
     $old = Join-Path $Root 'cred.xml'   # compatibility with old installs
     if (Test-Path $old) { try { return Import-Clixml -Path $old } catch {} }
@@ -437,20 +448,41 @@ function Get-LogBokMailCredential {
 #  (pickup directory) and the same bytes are sent over a TLS connection from the start. The server certificate is validated.
 #  Send-MailMessage/SmtpClient only do STARTTLS. .NET builds the MIME message (with attachments) via a pickup
 #  directory and the exact bytes are sent over a connection that is TLS from the first byte. The server certificate is validated.
+# one MIME message; $Inline = pictures shown inside the body (cid: links)
+function New-LBMailMessage {
+    param([string]$From, [string[]]$To, [string]$Subject, [string]$Body, [switch]$Html, [string[]]$Attachments, [object[]]$Inline)
+    $msg = New-Object Net.Mail.MailMessage
+    $msg.From = New-Object Net.Mail.MailAddress($From)
+    foreach ($a in @($To | Where-Object { $_ })) { $msg.To.Add([string]$a) }
+    $msg.Subject = $Subject; $msg.SubjectEncoding = [Text.Encoding]::UTF8
+    if (@($Inline).Count -and $Inline[0]) {
+        $view = [Net.Mail.AlternateView]::CreateAlternateViewFromString($Body, [Text.Encoding]::UTF8, 'text/html')
+        foreach ($i in $Inline) {
+            $res = New-Object Net.Mail.LinkedResource((New-Object IO.MemoryStream(, [byte[]]$i.Bytes)), [string]$i.Mime)
+            $res.ContentId = [string]$i.Cid; $res.ContentType.Name = ([string]$i.Cid -replace '@.*$', '') + $(if ($i.Mime -eq 'image/jpeg') { '.jpg' } else { '.png' }); $res.TransferEncoding = [Net.Mime.TransferEncoding]::Base64
+            $view.LinkedResources.Add($res)
+        }
+        $msg.AlternateViews.Add($view)
+    } else { $msg.Body = $Body; $msg.BodyEncoding = [Text.Encoding]::UTF8; $msg.IsBodyHtml = [bool]$Html }
+    foreach ($f in @($Attachments | Where-Object { $_ })) { $msg.Attachments.Add((New-Object Net.Mail.Attachment([string]$f))) }
+    return $msg
+}
+function Send-LBSmtpInline {
+    # port 25/587 with inline pictures (Send-MailMessage cannot carry them)
+    param([hashtable]$P, [object[]]$Inline)
+    $msg = New-LBMailMessage -From ([string]$P.From) -To @($P.To) -Subject $P.Subject -Body $P.Body -Html -Attachments $P.Attachments -Inline $Inline
+    $sc = New-Object Net.Mail.SmtpClient([string]$P.SmtpServer, [int]$P.Port)
+    try { $sc.EnableSsl = [bool]$P.UseSsl; if ($P.Credential) { $sc.UseDefaultCredentials = $false; $sc.Credentials = $P.Credential.GetNetworkCredential() }; $sc.Send($msg) } finally { $msg.Dispose(); $sc.Dispose() }
+}
 function Send-LBSmtpImplicitTls {
     param([Parameter(Mandatory)][string]$Server, [int]$Port = 465, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string[]]$To,
-          [string]$Subject, [string]$Body, [switch]$Html, [string[]]$Attachments, [pscredential]$Credential, [int]$TimeoutMs = 30000)
+          [string]$Subject, [string]$Body, [switch]$Html, [string[]]$Attachments, [pscredential]$Credential, [int]$TimeoutMs = 30000, [object[]]$Inline)
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('lbmail-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     $bytes = $null
     try {
-        $msg = New-Object Net.Mail.MailMessage
+        $msg = New-LBMailMessage -From $From -To $To -Subject $Subject -Body $Body -Html:$Html -Attachments $Attachments -Inline $Inline
         try {
-            $msg.From = New-Object Net.Mail.MailAddress($From)
-            foreach ($a in @($To | Where-Object { $_ })) { $msg.To.Add([string]$a) }
-            $msg.Subject = $Subject; $msg.SubjectEncoding = [Text.Encoding]::UTF8
-            $msg.Body = $Body; $msg.BodyEncoding = [Text.Encoding]::UTF8; $msg.IsBodyHtml = [bool]$Html
-            foreach ($f in @($Attachments | Where-Object { $_ })) { $msg.Attachments.Add((New-Object Net.Mail.Attachment([string]$f))) }
             $pc = New-Object Net.Mail.SmtpClient('localhost')
             $pc.DeliveryMethod = [Net.Mail.SmtpDeliveryMethod]::SpecifiedPickupDirectory
             $pc.PickupDirectoryLocation = $tmp
@@ -530,7 +562,18 @@ function Send-LogBokMail {
     )
     if (-not $Config) { $Config = Get-LogBokConfig }
     $m = $Config.Mail
+    $Subject = (Get-LBOne $Subject $Config) -replace '\s*[\r\n]+\s*', ' '
+    if (-not $Html) { $Body = Get-LBOne $Body $Config }
     $subj = ('{0} {1}' -f $m.SubjectTag, $Subject).Trim()
+    # report theme (v2.1.28): {{img:name}} becomes an inline picture; the mail still goes out if that fails
+    $inline = @()
+    if ($Html -and $Body.Contains('{{img:')) {
+        try {
+            if (-not (Get-Command ConvertTo-LBThemeMail -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.ReportTheme.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+            $tm = ConvertTo-LBThemeMail -Html $Body; $Body = $tm.Html; $inline = @($tm.Inline)
+        } catch { $inline = @() }
+        $Body = [regex]::Replace($Body, '\{\{img:[\w-]+\}\}', '')
+    }
 
     $params = @{
         SmtpServer = $m.SmtpServer
@@ -549,18 +592,18 @@ function Send-LogBokMail {
     if ($m.User) {
         $cr = Get-LogBokMailCredential -User $m.User
         if ($cr) { $params.Credential = $cr }
-        else { Write-LogBokLog -Message "گذرواژهٔ SMTP یافت نشد؛ ارسال بدون احراز هویت (Console → تنظیم گذرواژهٔ ایمیل)" -Level WARN -Config $Config }
+        else { Write-LogBokLog -Message "گذرواژه ایمیل پیدا نشد؛ ارسال بدون احراز هویت | mail password not found; sending without sign-in (set it in the console)" -Level WARN -Config $Config }
     }
     if ($m.UseSsl) { try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {} }
     $script:LBLastMailError = ''
     try {
         if ([int]$m.Port -eq 465) {
             # port 465: implicit TLS
-            [void](Send-LBSmtpImplicitTls -Server ([string]$m.SmtpServer) -Port 465 -From ([string]$m.From) -To @($params.To) -Subject $subj -Body $Body -Html:$Html -Attachments $Attachments -Credential $params.Credential)
+            [void](Send-LBSmtpImplicitTls -Server ([string]$m.SmtpServer) -Port 465 -From ([string]$m.From) -To @($params.To) -Subject $subj -Body $Body -Html:$Html -Attachments $Attachments -Credential $params.Credential -Inline $inline)
         } else {
-            Send-MailMessage @params -ErrorAction Stop
+            if ($inline.Count) { Send-LBSmtpInline -P $params -Inline $inline } else { Send-MailMessage @params -ErrorAction Stop }
         }
-        Write-LogBokLog -Message "ایمیل ارسال شد: $subj" -Config $Config
+        Write-LogBokLog -Message "$(if ([string]$Config.Language -eq 'en') { 'mail sent' } else { 'ایمیل ارسال شد' }): $subj" -Config $Config
         return $true
     } catch {
         $em = $_.Exception.Message
@@ -571,10 +614,10 @@ function Send-LogBokMail {
             $alt = if ([int]$m.Port -eq 465) { 587 } else { 465 }
             try {
                 if ($alt -eq 465) {
-                    [void](Send-LBSmtpImplicitTls -Server ([string]$m.SmtpServer) -Port 465 -From ([string]$m.From) -To @($params.To) -Subject $subj -Body $Body -Html:$Html -Attachments $Attachments -Credential $params.Credential)
+                    [void](Send-LBSmtpImplicitTls -Server ([string]$m.SmtpServer) -Port 465 -From ([string]$m.From) -To @($params.To) -Subject $subj -Body $Body -Html:$Html -Attachments $Attachments -Credential $params.Credential -Inline $inline)
                 } else {
                     $p2 = $params.Clone(); $p2.Port = 587; $p2.UseSsl = $true
-                    Send-MailMessage @p2 -ErrorAction Stop
+                    if ($inline.Count) { Send-LBSmtpInline -P $p2 -Inline $inline } else { Send-MailMessage @p2 -ErrorAction Stop }
                 }
                 Write-LogBokLog -Message ("ایمیل از پورتِ جایگزینِ {0} ارسال شد (پورتِ {1} در دسترس نبود): {2} | mail sent via fallback port {0} (port {1} unreachable)" -f $alt, $m.Port, $subj) -Level WARN -Config $Config
                 return $true
@@ -585,7 +628,7 @@ function Send-LogBokMail {
             try { $ips = @([Net.Dns]::GetHostAddresses([string]$m.SmtpServer) | ForEach-Object { $_.IPAddressToString }) -join ', '; $em += ' | ' + [string]$m.SmtpServer + ' = ' + $ips } catch { $em += ' | DNS: ' + $_.Exception.Message }
         }
         $script:LBLastMailError = $em
-        Write-LogBokLog -Message "خطا در ارسال ایمیل '$subj' : $em" -Level ERROR -Config $Config
+        Write-LogBokLog -Message "$(if ([string]$Config.Language -eq 'en') { 'mail could not be sent' } else { 'خطا در ارسال ایمیل' }) '$subj' : $em" -Level ERROR -Config $Config
         return $false
     }
 }
@@ -598,7 +641,7 @@ function New-LogBokAlertHtml {
     $lang = if ($Config.Language -eq 'en') { 'en' } else { 'fa' }
     $isEn = ($lang -eq 'en')
     $E = { param($t) [System.Net.WebUtility]::HtmlEncode([string]$t) }
-    $one = { param($t) $pp = ([string]$t) -split '\s\|\s', 2; if ($pp.Count -eq 2) { if ($isEn) { $pp[1] } else { $pp[0] } } else { [string]$t } }
+    $one = { param($t) Get-LBOne ([string]$t) $Config }
     $dir = if ($isEn) { 'ltr' } else { 'rtl' }; $al = if ($isEn) { 'left' } else { 'right' }
     $b = if ($Config.Brand) { $Config.Brand } else { @{} }
     $ink = if ($b.InkTeal) { $b.InkTeal } else { '#0E2529' }
@@ -625,8 +668,24 @@ function New-LogBokAlertHtml {
     $catTitle = & $one ([string]$Finding.Category)
     $steps = ''
     if ($pb -and @($pb.Do).Count) { $steps = '<ol style="margin:4px 0 0;padding-' + $(if ($isEn) { 'left' } else { 'right' }) + ':22px">' + ((@($pb.Do) | ForEach-Object { "<li style='margin:3px 0'>$(& $E $_)</li>" }) -join '') + '</ol>' }
-    $details = [string]$Finding.Details
+    $details = Get-LBOne ([string]$Finding.Details) $Config
     if ($details.Length -gt 1500) { $details = $details.Substring(0, 1500) + '…' }
+    # v2.1.28: shared light theme; the previous plain page stays as the fallback
+    $ff = 'Vazirmatn,Segoe UI,Tahoma,sans-serif'
+    $sd = if ($isEn) { 'left' } else { 'right' }
+    $inner = "<div style='font:800 20px/30px $ff;color:#14213D;border-$($sd):4px solid $sevColor;padding-$($sd):12px'>$(& $E $title)</div>" +
+        "<div style='margin:10px 0 0;display:inline-block;background:$urgColor;color:#fff;border-radius:8px;padding:3px 12px;font:700 13px/20px $ff'>$($L.urg[$urgKey])</div>" +
+        $(if ($pb) { & $sec $L.what (& $E $pb.What) '#14213D' }) +
+        (& $sec $L.where ("<table style='border-collapse:collapse;font-size:13px'>" + (& $kv $L.host (& $E $Finding.Machine)) + (& $kv $L.time (& $E $t)) + (& $kv $L.cat (& $E $catTitle)) + "</table>") '#14213D') +
+        $(if ($pb) { & $sec $L.why (& $E $pb.Why) '#14213D' }) + $(if ($steps) { & $sec $L.do $steps '#129A4B' }) +
+        $(if ($pb -and $pb.Normal -and $pb.Normal -ne '—') { & $sec $L.normal (& $E $pb.Normal) '#6B7690' }) +
+        "<div style='margin-top:16px;color:#6B7690;font:600 12px/18px $ff'>$($L.det)$(if ($Finding.Mitre) { ' · MITRE ' + (& $E $Finding.Mitre) })</div><pre style='background:#EDF2FA;border-radius:10px;padding:12px;white-space:pre-wrap;font-family:Consolas,monospace;font-size:12px;color:#1F2B46;margin:6px 0 0;text-align:left;direction:ltr'>$(& $E $details)</pre>" +
+        "<div style='margin-top:12px;font:500 12px/18px $ff;color:#6B7690'>$($L.mute)</div>"
+    try {
+        if (-not (Get-Command New-LBThemePage -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.ReportTheme.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+        $kd = switch ([string]$Finding.Severity) { 'Critical' { 'crit' } 'Warning' { 'warn' } default { 'info' } }
+        return (New-LBThemePage -En:$isEn -Width 820 -Title @($(if ($isEn) { 'Security ' } else { 'هشدار ' }), $(if ($isEn) { 'Alert' } else { 'امنیتی' })) -Subtitle $title -Meta @(@{ icon = 'cal'; v = $t; l = $L.time }, @{ icon = 'srv'; v = [string]$Finding.Machine; l = $L.host }) -Foot ($L.foot + ' · ' + $env:COMPUTERNAME) -Body (New-LBThemeCard -En:$isEn -Icon (Get-LBThemeCategoryIcon ([string]$Finding.Category)) -Title $catTitle -Side (New-LBThemePill $sevTxt $kd) -Body $inner))
+    } catch { }
     $html = @"
 <!DOCTYPE html><html dir="$dir"><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:18px;background:#f2f5f6;font-family:Vazirmatn,'Segoe UI',Tahoma,sans-serif;direction:$dir;text-align:$al">
@@ -717,7 +776,7 @@ function Get-LogBokEvents {
         if ($_.Exception.Message -match 'message text for message number|message file for|find message text|description string for parameter reference|parameter reference') {
             try { $p.ErrorAction = 'SilentlyContinue'; return @(Get-WinEvent @p 2>$null) } catch { return @() }
         }
-        Write-LogBokLog -Message "خطای خواندن لاگ '$LogName' روی '$ComputerName' : $($_.Exception.Message)" -Level WARN -Config $Config
+        Write-LogBokLog -Message "خواندن لاگ «$LogName» روی «$ComputerName» ناموفق بود | could not read log '$LogName' on '$ComputerName': $($_.Exception.Message)" -Level WARN -Config $Config
         return @()
     }
 }
@@ -813,8 +872,8 @@ function Invoke-LBStorageGuard {
     $di = Get-LBDiskInfo -Path $dirs.State
     if (-not $di) { return $null }
     $sg = if ($Config -and $Config.Storage) { $Config.Storage } else { @{} }
-    $minFree = [math]::Max([double]$(if ($sg.MinFreeGB) { $sg.MinFreeGB } else { 10 }), $di.TotalGB * 0.10)
-    $minFree = [math]::Min($minFree, $di.TotalGB * 0.40)
+    # v2.1.28: 10 GB is far too much on a small drive (it erased logs while a 30 GB drive was one third free): never more than 15% of the drive
+    $minFree = if ($sg.MinFreeGB) { [math]::Min([double]$sg.MinFreeGB, $di.TotalGB * 0.40) } else { [math]::Min([math]::Max(10, $di.TotalGB * 0.10), $di.TotalGB * 0.15) }
     $archMax = if ($sg.ArchiveMaxGB) { [double]$sg.ArchiveMaxGB } elseif ($Config -and $Config.ArchiveMaxGB) { [double]$Config.ArchiveMaxGB } else { [math]::Min(100, $di.TotalGB * 0.25) }
     $pushDays = if ($sg.PushRetentionDays) { [int]$sg.PushRetentionDays } else { 3 }
     $freed = [long]0; $gone = New-Object System.Collections.ArrayList
@@ -856,8 +915,15 @@ function Invoke-LBStorageGuard {
         if ($due) {
             try {
                 $lb = Get-LBFolderBytes $dirs.Archive; $ps = Get-LBFolderBytes $dirs.Push
-                $body = "<div dir='rtl' style='font-family:Tahoma,sans-serif;font-size:13px'><h3>فضای دیسکِ $($env:COMPUTERNAME) کم است</h3><p>درایوِ $($res.Drive): فقط $($res.FreeGB) گیگابایت از $($res.TotalGB) گیگابایت آزاد است (حداقلِ لازم $($res.MinFreeGB)).</p><p>لاگ‌بوک داده‌های قدیمیِ خودش را پاک کرده است. حجمِ فعلیِ لاگ‌بوک: انبارِ لاگ $([math]::Round($lb/1GB,2)) GB، بافرِ ایجنت‌ها $([math]::Round($ps/1GB,2)) GB. بقیه فضا را برنامه‌های دیگر گرفته‌اند؛ لطفاً دیسک را بزرگ‌تر کنید یا فایل‌های اضافه را پاک کنید.</p><p dir='ltr' style='color:#666'>Drive $($res.Drive) on $($env:COMPUTERNAME) has $($res.FreeGB) GB free of $($res.TotalGB) GB. LogBok has already removed its own old data.</p></div>"
-                [void](Send-LogBokMail -Subject ("لاگ‌بوک: فضای دیسکِ {0} کم است ({1} GB آزاد)" -f $env:COMPUTERNAME, $res.FreeGB) -Body $body -Html -Config $Config)
+                $en = ([string]$Config.Language -eq 'en'); $g1 = [math]::Round($lb/1GB,2); $g2 = [math]::Round($ps/1GB,2)
+                $txt = if ($en) { "<p>Drive $($res.Drive) has only $($res.FreeGB) GB free of $($res.TotalGB) GB (needed: $($res.MinFreeGB) GB).</p><p>LogBok has already removed its own old data. LogBok now uses: log archive $g1 GB, agent buffer $g2 GB. The rest belongs to other programs. Please enlarge the drive or remove files you do not need.</p>" }
+                       else { "<p>درایو $($res.Drive): فقط $($res.FreeGB) گیگابایت از $($res.TotalGB) گیگابایت آزاد است (حداقل لازم: $($res.MinFreeGB)).</p><p>لاگ‌بوک داده‌های قدیمی خودش را پاک کرده است. حجم فعلی لاگ‌بوک: انبار لاگ $g1 گیگابایت، بافر ایجنت‌ها $g2 گیگابایت. بقیه فضا را برنامه‌های دیگر گرفته‌اند؛ لطفا دیسک را بزرگ‌تر کنید یا فایل‌های اضافه را پاک کنید.</p>" }
+                $txt = "<div style='font:500 15px/26px Vazirmatn,Segoe UI,Tahoma,sans-serif;color:#1F2B46'>$txt</div>"
+                try {
+                    if (-not (Get-Command New-LBThemePage -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.ReportTheme.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+                    $body = New-LBThemePage -En:$en -Width 820 -Title @($(if ($en) { 'Low ' } else { 'کمبود ' }), $(if ($en) { 'Disk Space' } else { 'فضای دیسک' })) -Subtitle ([string]$env:COMPUTERNAME) -Meta @(@{ icon = 'cal'; v = (Get-Date).ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture); l = $(if ($en) { 'Time' } else { 'زمان' }) }) -Body (New-LBThemeCard -En:$en -Icon 'c_db' -Title $(if ($en) { 'Drive' } else { 'درایو' }) -Body $txt)
+                } catch { $body = "<div dir='$(if ($en) { 'ltr' } else { 'rtl' })'>$txt</div>" }
+                [void](Send-LogBokMail -Subject $(if ($en) { "Low disk space on $($env:COMPUTERNAME) ($($res.FreeGB) GB free)" } else { "فضای دیسک $($env:COMPUTERNAME) کم است ($($res.FreeGB) گیگابایت آزاد)" }) -Body $body -Html -Config $Config)
                 Set-Content -LiteralPath $mf -Value (Get-Date -Format s) -ErrorAction SilentlyContinue
             } catch { }
         }
