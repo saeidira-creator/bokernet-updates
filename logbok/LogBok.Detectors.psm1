@@ -328,11 +328,14 @@ function Get-LBFailedLogonInfo {
     $reason = ''; if ($code) { $k = $code.ToLowerInvariant(); $reason = if ($script:LBFailReason.ContainsKey($k)) { "$($script:LBFailReason[$k]) ($code)" } else { $code } }
     $proc = & $g 'ProcessName'; if ($proc) { $proc = ($proc -split '\\')[-1] }
     [pscustomobject]@{ User = (& $g 'TargetUserName'); Domain = (& $g 'TargetDomainName'); Ip = $ip; Port = (& $g 'IpPort'); Ws = $ws
-                       Proto = $proto; LogonType = $ltName; Reason = $reason; Process = $proc }
+                       Proto = $proto; LogonType = $ltName; Reason = $reason; Process = $proc; Code = $code; Type = $lt }
 }
 function Invoke-DetectBruteForce {
     param($Config,[datetime]$Start)
     $f = @()
+    if (-not (Get-Command Get-LBLogonVerdict -ErrorAction SilentlyContinue)) { Import-Module (Join-Path (Split-Path -Parent $PSCommandPath) 'LogBok.LogonIntel.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+    # the 2-minute run keeps a 24-hour memory (slow attempts); a report looks at its whole period at once
+    $live = ($Start -gt (Get-Date).AddHours(-7)); $mem = @{}
     $th = [int]$Config.Thresholds.LogonFailurePerWindow; if ($th -lt 1) { $th = 10 }
     $spray = [int]$Config.Thresholds.PasswordSprayUsers; if ($spray -lt 2) { $spray = 5 }
     # پنجره شمارش بلندتر از فاصله اجرا (۲ دقیقه)، تا حمله آرام هم دیده شود؛ فقط وقتی تلاشِ تازه‌ای در این اجرا باشد هشدار می‌دهد
@@ -354,8 +357,9 @@ function Invoke-DetectBruteForce {
             if (-not $i.User -or $i.User -like '*$') { continue }   # حسابِ کامپیوتر | machine accounts
             $src = if ($i.Ip -and $i.Ip -ne 'localhost') { $i.Ip } elseif ($i.Ws) { $i.Ws } else { 'local' }
             $k = "$($e.MachineName)|$($i.User)|$src"
-            if (-not $grp.ContainsKey($k)) { $grp[$k] = @{ n = 0; first = $e.TimeCreated; last = $e.TimeCreated; newer = $false; old = 0; ws = @{}; ip = @{}; port = @{}; proto = @{}; lt = @{}; why = @{}; proc = @{} } }
-            $g = $grp[$k]; $g.n++
+            if (-not $grp.ContainsKey($k)) { $grp[$k] = @{ n = 0; first = $e.TimeCreated; last = $e.TimeCreated; newer = $false; old = 0; ws = @{}; ip = @{}; port = @{}; proto = @{}; lt = @{}; why = @{}; proc = @{}; ev = (New-Object System.Collections.Generic.List[object]); codes = @{}; types = @{} } }
+            $g = $grp[$k]; $g.n++; $g.ev.Add([pscustomobject]@{ T = $e.TimeCreated; Id = [int]$e.Id })
+            if ($i.Code) { $g.codes[[string]$i.Code] = $true }; if ($i.Type) { $g.types[[string]$i.Type] = $true }
             if ($e.TimeCreated -lt $g.first) { $g.first = $e.TimeCreated }; if ($e.TimeCreated -gt $g.last) { $g.last = $e.TimeCreated }
             if ($e.TimeCreated -ge $Start) { $g.newer = $true } else { $g.old++ }
             foreach ($pair in @(@('ws',$i.Ws), @('ip',$i.Ip), @('port',$i.Port), @('proto',$i.Proto), @('lt',$i.LogonType), @('why',$i.Reason), @('proc',$i.Process))) {
@@ -366,17 +370,41 @@ function Invoke-DetectBruteForce {
             $bySrc[$sk].users[$i.User] = $true; $bySrc[$sk].n++; if ($e.TimeCreated -ge $Start) { $bySrc[$sk].newer = $true } else { $bySrc[$sk].oldUsers[$i.User] = $true }
         }
         $j = { param($h) $v = @($h.Keys | Sort-Object | Select-Object -First 5) -join ', '; if (-not $v) { return '-' }; return $v }
+        $j2 = { param($h, $n) $v = @($h.Keys | Sort-Object | Select-Object -First 5 | ForEach-Object { $q = ([string]$_) -split ' \| ', 2; if ($q.Count -eq 2) { $q[$n].Trim() } else { [string]$_ } }) -join ', '; if (-not $v) { return '-' }; return $v }
+        # successful sign-ins are read once per computer, and only when some group looks serious
+        $okTime = {
+            param($User, $Src, $After, $From)
+            if ($null -eq $script:LBOkEv) {
+                $script:LBOkEv = @(foreach ($oe in @(Get-LogBokEvents -LogName $log -Id 4624 -StartTime $From -ComputerName $s.Computer -Config $Config)) { $oi = Get-LBFailedLogonInfo -Event $oe; [pscustomobject]@{ T = $oe.TimeCreated; M = [string]$oe.MachineName; U = $oi.User; S = $(if ($oi.Ip -and $oi.Ip -ne 'localhost') { $oi.Ip } elseif ($oi.Ws) { $oi.Ws } else { 'local' }) } })
+            }
+            return (@($script:LBOkEv | Where-Object { $_.U -eq $User -and $_.S -eq $Src -and $_.T -gt $After } | Sort-Object T | Select-Object -First 1).T)
+        }
+        $script:LBOkEv = $null
         foreach ($k in $grp.Keys) {
-            $g = $grp[$k]
-            # فقط بارِ اولی که از آستانه رد می‌شود (نه هر ۲ دقیقه) | only the run where the threshold is first crossed
-            if ($g.n -lt $th -or -not $g.newer -or $g.old -ge $th) { continue }
-            $p = $k -split '\|'
-            $det = ("سیستم | computer: {0}`nکاربر | user: {1}`nIP مبدأ | source IP: {2}`nپورت | port: {3}`nسیستمِ مبدأ | source workstation: {4}`nپروتکل | protocol: {5}`nنوعِ ورود | logon type: {6}`nدلیل | reason: {7}`nبرنامه | process: {8}`nتعداد در {9} دقیقه | attempts in {9} min: {10}`nاولین | first: {11}`nآخرین | last: {12}" -f `
-                $p[0], $p[1], (& $j $g.ip), (& $j $g.port), (& $j $g.ws), (& $j $g.proto), (& $j $g.lt), (& $j $g.why), (& $j $g.proc), $win, $g.n,
-                $g.first.ToString('yyyy-MM-dd HH:mm:ss'), $g.last.ToString('yyyy-MM-dd HH:mm:ss'))
-            $f += New-Finding -Category 'BruteForce' -Severity 'Critical' -Machine $p[0] -Time (Get-Date) `
-                -Title ("حمله احتمالی ورود — {0} تلاشِ ناموفقِ {1} از {2} | possible logon attack — {0} failed attempts for {1} from {2}" -f $g.n, $p[1], $p[2]) `
-                -Details $det -Key ("BF|{0}|{1}" -f $k, $g.first.ToString('yyyyMMddHH'))
+            $g = $grp[$k]; $p = $k -split '\|'
+            $times = Get-LBAttemptTimes $g.ev; $g.times = $times
+            if ($live) { $mem[$k] = @{ Times = @($times | ForEach-Object { $_ }); Codes = @($g.codes.Keys); Types = @($g.types.Keys) } }
+            $outs = Test-LBOutsideIp $p[2]; $lim = if ($outs) { [math]::Min(5, $th) } else { $th }
+            $peak = Get-LBPeak $times $win
+            if ($times.Count -lt 5 -or $peak -lt [math]::Min(5, $lim)) { continue }
+            $succ = $null; $others = $bySrc["$($p[0])|$($p[2])"].users.Count - 1
+            if ($outs -or $others -ge 4 -or $peak -ge 8) { $succ = & $okTime $p[1] $p[2] $times[4] $from }
+            $v = Get-LBLogonVerdict -User $p[1] -Source $p[2] -Times $times -Codes @($g.codes.Keys) -Types @($g.types.Keys) -Success $succ -OtherUsers $others -Threshold $th -WindowMinutes $win -Config $Config
+            if (-not $v -or $v.Verdict -eq 'none') { continue }
+            if ($v.Verdict -eq 'breach') { if ($succ -lt $Start) { continue } }
+            else {
+                if ($peak -lt $lim -and $v.Verdict -ne 'stale') { continue }
+                # only the run in which the limit is first crossed, not every 2 minutes
+                if ($live -and $v.Verdict -ne 'stale' -and (-not $g.newer -or @($times | Where-Object { $_ -lt $Start }).Count -ge $lim)) { continue }
+            }
+            # an old saved password is reported once a day per account and source
+            if ($live -and $v.Verdict -eq 'stale' -and $v.Severity -ne 'Critical' -and -not (Test-LBSeenOnce -Config $Config -Bucket 'stale' -Key "$($p[1])|$($p[2])" -Hours 24)) { continue }
+            $facts = ("سیستم | computer: {0}`nکاربر | user: {1}`nIP مبدأ | source IP: {2}`nپورت | port: {3}`nسیستمِ مبدأ | source workstation: {4}`nپروتکل | protocol: {5}`nنوع ورود: {6} | logon type: {13}`nعلت شکست: {7} | failure cause: {14}`nبرنامه | process: {8}`nتعداد در {9} دقیقه | attempts in {9} min: {10}`nاولین | first: {11}`nآخرین | last: {12}" -f `
+                $p[0], $p[1], (& $j $g.ip), (& $j $g.port), (& $j $g.ws), (& $j $g.proto), (& $j2 $g.lt 0), (& $j2 $g.why 0), (& $j $g.proc), $win, $peak,
+                $g.first.ToString('yyyy-MM-dd HH:mm:ss'), $g.last.ToString('yyyy-MM-dd HH:mm:ss'), (& $j2 $g.lt 1), (& $j2 $g.why 1))
+            $f += New-Finding -Category 'BruteForce' -Severity $v.Severity -Machine $p[0] -Time $(if ($v.Verdict -eq 'breach') { $succ } else { Get-Date }) `
+                -Title (Get-LBVerdictTitle $v $p[1] $p[2]) -Details (Format-LBVerdictDetails $v $p[0] $p[1] $p[2] $facts) `
+                -Key ("BF|{0}|{1}|{2}" -f $v.Verdict, $k, $g.first.ToString('yyyyMMddHH'))
         }
         # پاشیدنِ رمز: یک مبدأ، چند کاربرِ مختلف | password spray: one source, many different users
         foreach ($sk in $bySrc.Keys) {
@@ -388,6 +416,25 @@ function Invoke-DetectBruteForce {
                 -Details ("سیستم | computer: {0}`nمبدأ | source: {1}`nکاربرها | users: {2}`nتلاشِ ناموفق در {3} دقیقه | failed attempts in {3} min: {4}" -f $p[0], $p[1], ((@($b.users.Keys | Sort-Object | Select-Object -First 15)) -join ', '), $win, $b.n) `
                 -Key ("SPRAY|{0}|{1}" -f $sk, (Get-Date).ToString('yyyyMMddHH'))
         }
+    }
+    # slow attempts over the last 24 hours (below the 15-minute limit)
+    if ($live) {
+        try {
+            $all = Update-LBLogonMemory -StateDir (Get-LBStateDir -Config $Config) -Groups $mem
+            foreach ($k in $mem.Keys) {
+                $e = $all[$k]; if (-not $e -or @($e.t).Count -lt 12) { continue }
+                $p = $k -split '\|'; $times = @($e.t | ForEach-Object { ConvertFrom-LBUnix $_ })
+                if ((Get-LBPeak $times $win) -ge $th) { continue }      # already handled above
+                $v = Get-LBLogonVerdict -User $p[1] -Source $p[2] -Times $times -Codes $e.c -Types $e.y -Threshold $th -WindowMinutes $win -Config $Config
+                # 12 or more tries in a day that are not a saved password: slow guessing, or a person who needs help
+                $slow = ($v.Verdict -ne 'stale' -and ($times.Count -ge 30 -or $v.Outside))
+                if ($v.Verdict -ne 'stale' -and -not $slow) { continue }
+                if (-not (Test-LBSeenOnce -Config $Config -Bucket $(if ($slow) { 'slowbf' } else { 'stale' }) -Key "$($p[1])|$($p[2])" -Hours 24)) { continue }
+                if ($slow) { $v.Verdict = 'attack'; $v.Severity = $(if ($v.Outside -or $v.Privileged) { 'Critical' } else { 'Warning' }); $v.Score = [math]::Max(50, $v.Score); $v.Name = 'حمله آهسته حدس رمز | slow password guessing'
+                    $v.Why = @("$($times.Count) تلاش پراکنده در ۲۴ ساعت، کمتر از حد هشدار معمول | $($times.Count) scattered attempts in 24 hours, below the usual alert limit") + @($v.Why); $v.Do = 'سیستم مبدا و صاحب حساب را بررسی کنید | check the source computer and the owner of the account' }
+                $f += New-Finding -Category 'BruteForce' -Severity $v.Severity -Machine $p[0] -Time (Get-Date) -Title (Get-LBVerdictTitle $v $p[1] $p[2]) -Details (Format-LBVerdictDetails $v $p[0] $p[1] $p[2] '') -Key ("BF|{0}|slow|{1}|{2}" -f $v.Verdict, $k, (Get-Date).ToString('yyyyMMdd'))
+            }
+        } catch { Write-LogBokLog -Message "تحلیل ورودهای آهسته انجام نشد | slow sign-in analysis failed: $($_.Exception.Message)" -Level WARN -Config $Config }
     }
     return $f
 }
