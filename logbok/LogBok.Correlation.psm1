@@ -44,6 +44,8 @@ function Invoke-LBCorrelation {
     foreach ($f in $Findings) {
         # یافته‌های Info (مثل تغییرِ عادیِ صفتِ AD) در همبستگی شرکت نمی‌کنند
         if ($f.Severity -eq 'Info') { continue }
+        # v2.1.30: a lockout/unlock is the RESULT of wrong passwords, and a user mistake or an old saved password is no attack
+        if ([string]$f.Key -match '^AD\|47(40|67)\|' -or [string]$f.Key -match '^BF\|(user|stale)\|') { continue }
         $m = [string]$f.Machine; if (-not $m) { $m='(unknown)' }
         if (-not $byHost.ContainsKey($m)) { $byHost[$m] = [System.Collections.Generic.List[object]]::new() }
         $byHost[$m].Add($f)
