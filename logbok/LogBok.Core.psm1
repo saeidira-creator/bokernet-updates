@@ -169,16 +169,99 @@ function New-LBPushEvent {
     $e | Add-Member -MemberType ScriptMethod -Name ToXml -Value { $this._xml }
     return $e
 }
+# Index of the received event files (v2.1.29). The daily report asks for the same files dozens of times; reading them
+# line by line in PowerShell took more than the job's one-hour limit, so the report never finished on a server with
+# many agents. Each file is now scanned once per process (only what was added since) and later reads go straight to
+# the wanted lines. If the C# part cannot be compiled, the old way of reading is used.
+$script:LBPushIndexCs = @"
+using System; using System.IO; using System.Text; using System.Collections.Generic;
+public static class LBPushIndex1 {
+  class F { public long Pos; public List<long> Off = new List<long>(); public List<int> Len = new List<int>(); public List<int> Id = new List<int>(); }
+  static Dictionary<string, F> files = new Dictionary<string, F>(StringComparer.OrdinalIgnoreCase);
+  static FileStream Open(string p) { return new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan); }
+  static int FindId(byte[] b, int s, int e) {
+    for (int i = s; i + 4 < e; i++) if (b[i] == 34 && b[i+1] == 105 && b[i+2] == 34 && b[i+3] == 58) {
+      int v = 0; bool any = false; for (int k = i + 4; k < e && b[k] >= 48 && b[k] <= 57; k++) { v = v * 10 + (b[k] - 48); any = true; }
+      return any ? v : -1; }
+    return -1; }
+  static F Scan(string p, FileStream fs) {
+    F f; if (!files.TryGetValue(p, out f)) { f = new F(); files[p] = f; }
+    long len = fs.Length;
+    if (len < f.Pos) { f = new F(); files[p] = f; }
+    if (len == f.Pos) return f;
+    fs.Position = f.Pos; byte[] buf = new byte[1 << 20]; int have = 0; long baseOff = f.Pos;
+    while (true) {
+      if (have == buf.Length) Array.Resize(ref buf, buf.Length * 2);
+      int n = fs.Read(buf, have, buf.Length - have);
+      if (n <= 0) break;
+      int end = have + n, st = 0, from = have;
+      while (true) {
+        int nl = Array.IndexOf(buf, (byte)10, from, end - from);
+        if (nl < 0) break;
+        int le = nl; if (le > st && buf[le-1] == 13) le--;
+        if (le > st) { f.Off.Add(baseOff + st); f.Len.Add(le - st); f.Id.Add(FindId(buf, st, le)); }
+        st = nl + 1; from = st; f.Pos = baseOff + st;
+      }
+      have = end - st; if (st > 0 && have > 0) Buffer.BlockCopy(buf, st, buf, 0, have);
+      baseOff += st;
+    }
+    return f; }
+  // matching lines, newest (last written) first; skip/take let the caller stop early
+  public static string[] Read(string path, int[] ids, int skip, int take) {
+    var res = new List<string>(); HashSet<int> want = (ids != null && ids.Length > 0) ? new HashSet<int>(ids) : null;
+    using (FileStream fs = Open(path)) {
+      F f = Scan(path, fs);
+      for (int i = f.Off.Count - 1; i >= 0 && res.Count < take; i--) {
+        if (want != null && !want.Contains(f.Id[i])) continue;
+        if (skip > 0) { skip--; continue; }
+        byte[] b = new byte[f.Len[i]]; fs.Position = f.Off[i]; int got = 0;
+        while (got < b.Length) { int n = fs.Read(b, got, b.Length - got); if (n <= 0) break; got += n; }
+        res.Add(Encoding.UTF8.GetString(b, 0, got));
+      } }
+    return res.ToArray(); }
+}
+"@
+function Test-LBPushIndex {
+    if ($null -eq $script:LBPushIndexOk) {
+        try { if (-not ('LBPushIndex1' -as [type])) { Add-Type -TypeDefinition $script:LBPushIndexCs -ErrorAction Stop }; $script:LBPushIndexOk = $true } catch { $script:LBPushIndexOk = $false }
+    }
+    return $script:LBPushIndexOk
+}
 function Get-LBPushEvents {
     param([Parameter(Mandatory)][string]$HostName, [Parameter(Mandatory)][string]$LogName, [int[]]$Id, [datetime]$StartTime, [int]$MaxEvents = 5000, [string]$StateDir)
     if (-not $StateDir) { $StateDir = Get-LBStateDir -Config (Get-LogBokConfig -Raw) }
     $dir = Get-LBPushLogDir -StateDir $StateDir -HostName $HostName -LogName $LogName
     if (-not (Test-Path $dir)) { return @() }
+    # a report has a time budget ($global:LBDeadline): what is left after it is skipped, so the report is always produced
+    if ($global:LBDeadline -and (Get-Date) -gt $global:LBDeadline) { $global:LBDeadlineHit = $true; return @() }
     $from = if ($PSBoundParameters.ContainsKey('StartTime') -and $StartTime) { $StartTime } else { (Get-Date).AddHours(-24) }
     $fromKey = $from.AddHours(-1).ToString('yyyyMMddHH', [Globalization.CultureInfo]::InvariantCulture)
     $ids = @{}; foreach ($x in @($Id | Where-Object { $null -ne $_ })) { $ids[[int]$x] = $true }
     $out = New-Object System.Collections.ArrayList
+    $fast = Test-LBPushIndex; $idArr = [int[]]@($ids.Keys)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'      # an event stored twice (agent retry) counts once
     foreach ($f in @(Get-ChildItem -Path $dir -Filter '*.ndjson' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ge $fromKey } | Sort-Object Name -Descending)) {
+        if ($fast) {
+            $skip = 0
+            try {
+                while ($out.Count -lt $MaxEvents) {
+                    $part = [LBPushIndex1]::Read($f.FullName, $idArr, $skip, 1000); if (-not $part.Count) { break }
+                    $skip += $part.Count
+                    foreach ($ln in $part) {
+                        $o = $null; try { $o = $ln | ConvertFrom-Json } catch { continue }
+                        if ([long]$o.r -gt 0 -and -not $seen.Add([string]$o.r + '|' + [string]$o.i + '|' + [string]$o.t)) { continue }
+                        $e = New-LBPushEvent -o $o -HostName $HostName
+                        if ($e.TimeCreated -lt $from) { continue }
+                        [void]$out.Add($e)
+                        if ($out.Count -ge $MaxEvents) { break }
+                    }
+                    if ($part.Count -lt 1000) { break }
+                    if ($global:LBDeadline -and (Get-Date) -gt $global:LBDeadline) { $global:LBDeadlineHit = $true; break }
+                }
+            } catch { }
+            if ($out.Count -ge $MaxEvents) { break }
+            continue
+        }
         # خواندن با اشتراکِ نوشتن تا ایجنت‌این هم‌زمان بتواند بیفزاید | read with write-sharing so AgentIn can append at the same time
         $lines = @()
         try {
@@ -189,6 +272,7 @@ function Get-LBPushEvents {
             $ln = $lines[$i]; if (-not $ln) { continue }
             if ($ids.Count) { if ($ln -notmatch '"i":(\d+)') { continue }; if (-not $ids[[int]$Matches[1]]) { continue } }
             $o = $null; try { $o = $ln | ConvertFrom-Json } catch { continue }
+            if ([long]$o.r -gt 0 -and -not $seen.Add([string]$o.r + '|' + [string]$o.i + '|' + [string]$o.t)) { continue }
             $e = New-LBPushEvent -o $o -HostName $HostName
             if ($e.TimeCreated -lt $from) { continue }
             [void]$out.Add($e)
@@ -837,7 +921,7 @@ function Get-LogBokRecordKey {
 #   1) keeps the agent push buffer to PushRetentionDays (default 3),
 #   2) keeps the log archive under ArchiveMaxGB (default 25% of the disk, at most 100 GB),
 #   3) keeps at least MinFreeGB free on the drive (default the larger of 10 GB and 10% of the disk):
-#      oldest archive days go first, then old push files, reports, logs and finding history.
+#      old push files go first, then the oldest archive days, reports, logs and finding history.
 #   Today's and yesterday's archive are never removed. If the drive is still nearly full (< 1 GB),
 #   archive writing pauses (detection and alerts keep running) until space is back.
 # ============================================================================================
@@ -864,6 +948,27 @@ function Test-LBStorageCritical {
     try { $dirs = Get-LBStorageDirs -Config $Config; $di = Get-LBDiskInfo -Path $dirs.State; if ($di) { return ($di.FreeBytes -lt 1GB) } } catch { }
     return $false
 }
+# Marks closed event files as NTFS-compressed; limited per run so the server stays responsive. Returns the number of files done.
+function Compress-LBOldFiles {
+    param($Dirs, [int]$MaxMB = 600, [int]$MaxSeconds = 60)
+    if (-not $env:SystemRoot) { return 0 }
+    $exe = Join-Path $env:SystemRoot 'System32\compact.exe'
+    if (-not (Test-Path $exe)) { return 0 }
+    $today = (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture); $n = 0; $mb = 0.0; $t0 = Get-Date
+    foreach ($d in @($Dirs.Push, $Dirs.Archive)) {
+        if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
+        foreach ($fi in @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter '*.ndjson' -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 64KB -and $_.LastWriteTime -lt (Get-Date).AddHours(-2) -and $_.Name -notlike "*$today*" -and -not ($_.Attributes -band [IO.FileAttributes]::Compressed) } | Sort-Object Length -Descending)) {
+            if ($mb -ge $MaxMB -or ((Get-Date) - $t0).TotalSeconds -ge $MaxSeconds) { return $n }
+            $w = $fi.LastWriteTime
+            & $exe /c /q $fi.FullName 2>&1 | Out-Null
+            $fi.Refresh()
+            if (-not ($fi.Attributes -band [IO.FileAttributes]::Compressed)) { return $n }      # the drive does not support it
+            try { if ($fi.LastWriteTime -ne $w) { $fi.LastWriteTime = $w } } catch { }
+            $n++; $mb += $fi.Length / 1MB
+        }
+    }
+    return $n
+}
 function Invoke-LBStorageGuard {
     param($Config, [switch]$Force)
     $dirs = Get-LBStorageDirs -Config $Config
@@ -873,8 +978,8 @@ function Invoke-LBStorageGuard {
     if (-not $di) { return $null }
     $sg = if ($Config -and $Config.Storage) { $Config.Storage } else { @{} }
     # v2.1.28: 10 GB is far too much on a small drive (it erased logs while a 30 GB drive was one third free): never more than 15% of the drive
-    $minFree = if ($sg.MinFreeGB) { [math]::Min([double]$sg.MinFreeGB, $di.TotalGB * 0.40) } else { [math]::Min([math]::Max(10, $di.TotalGB * 0.10), $di.TotalGB * 0.15) }
-    $archMax = if ($sg.ArchiveMaxGB) { [double]$sg.ArchiveMaxGB } elseif ($Config -and $Config.ArchiveMaxGB) { [double]$Config.ArchiveMaxGB } else { [math]::Min(100, $di.TotalGB * 0.25) }
+    $minFree = if ($sg.MinFreeGB) { [math]::Min([double]$sg.MinFreeGB, $di.TotalGB * 0.40) } else { [math]::Min([math]::Max(10.0, [double]$di.TotalGB * 0.10), $di.TotalGB * 0.15) }
+    $archMax = if ($sg.ArchiveMaxGB) { [double]$sg.ArchiveMaxGB } elseif ($Config -and $Config.ArchiveMaxGB) { [double]$Config.ArchiveMaxGB } else { [math]::Min(100.0, [double]$di.TotalGB * 0.25) }
     $pushDays = if ($sg.PushRetentionDays) { [int]$sg.PushRetentionDays } else { 3 }
     $freed = [long]0; $gone = New-Object System.Collections.ArrayList
     function _del([IO.FileInfo]$fi, [string]$why) { try { $len = $fi.Length; Remove-Item -LiteralPath $fi.FullName -Force -ErrorAction Stop; $script:sgFreed += $len; [void]$gone.Add($why + ':' + $fi.Name) } catch { } }
@@ -891,10 +996,13 @@ function Invoke-LBStorageGuard {
     foreach ($k in $keepDays) { foreach ($n in "events-$k.ndjson", "syslog-$k.ndjson") { $p = Join-Path $dirs.Archive $n; if (Test-Path $p) { $archBytes += (Get-Item $p).Length } } }
     $i = 0
     while ($archBytes -gt ($archMax * 1GB) -and $i -lt $arch.Count) { $archBytes -= $arch[$i].Length; _del $arch[$i] 'archive-cap'; $i++ }
+    # 2b) closed event files are stored compressed by Windows (NTFS): same content, about a third of the space, readable as before
+    try { [void](Compress-LBOldFiles -Dirs $dirs) } catch { }
     # 3) minimum free space
     if ((_free) -lt $minFree) {
+        # v2.1.29: the agents' buffer goes first (Security, System and Application events are already kept, shorter, in the archive); archive days only if that is not enough
+        if ((_free) -lt $minFree -and (Test-Path $dirs.Push)) { foreach ($fi in @(Get-ChildItem -LiteralPath $dirs.Push -Recurse -File -Filter '*.ndjson' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-26) } | Sort-Object LastWriteTime)) { _del $fi 'push-lowdisk'; if ((_free) -ge $minFree) { break } } }
         while ($i -lt $arch.Count -and (_free) -lt $minFree) { _del $arch[$i] 'archive-lowdisk'; $i++ }
-        if ((_free) -lt $minFree -and (Test-Path $dirs.Push)) { foreach ($fi in @(Get-ChildItem -LiteralPath $dirs.Push -Recurse -File -Filter '*.ndjson' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Sort-Object LastWriteTime)) { _del $fi 'push-lowdisk'; if ((_free) -ge $minFree) { break } } }
         foreach ($pair in @(@($dirs.Reports, 30, '*'), @($dirs.Logs, 30, '*.log'), @($dirs.Findings, 90, '*.ndjson'))) {
             if ((_free) -ge $minFree) { break }
             if (Test-Path $pair[0]) { foreach ($fi in @(Get-ChildItem -LiteralPath $pair[0] -Recurse -File -Filter $pair[2] -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-[int]$pair[1]) } | Sort-Object LastWriteTime)) { _del $fi 'old-lowdisk'; if ((_free) -ge $minFree) { break } } }
