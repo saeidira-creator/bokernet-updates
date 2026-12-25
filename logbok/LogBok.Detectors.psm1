@@ -1216,6 +1216,7 @@ function Invoke-LBDetectorSafe {
     $t0 = Get-Date
     try {
         $r = @(& $Body)
+        if ($global:LBTiming) { $global:LBTiming[($Name -replace '^Invoke-Detect', '')] = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) }
         # in a report with a time budget, slow checks are named in the log
         if ($global:LBDeadline -and ((Get-Date) - $t0).TotalSeconds -ge 60) { try { Write-LogBokLog -Message ("بررسی {0} در گزارش {1} ثانیه طول کشید | report check {0} took {1} s" -f $Name, [int]((Get-Date) - $t0).TotalSeconds) -Config $Config } catch { } }
         return $r
