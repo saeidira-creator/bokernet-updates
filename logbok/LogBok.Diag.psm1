@@ -73,7 +73,7 @@ function New-LBDiagReport {
     } catch { Add ('disk info failed: ' + $_.Exception.Message) }
     Add ''
     Add '== update / state files =='
-    foreach ($n in 'version.txt', 'update-status.txt', 'update-last.txt') {
+    foreach ($n in 'version.txt', 'update-status.txt', 'update-last.txt', 'last-integrity.txt', 'update-downgrade.txt', 'update-key-status.txt') {
         $p = Join-Path $sd $n
         if (Test-Path $p) { try { $c = (Get-Content $p -Raw -ErrorAction Stop) -replace '\s+', ' '; if ($c.Length -gt 1500) { $c = $c.Substring(0, 1500) + ' ...' }; Add ($n + ': ' + $c.Trim()) } catch { } }
     }
