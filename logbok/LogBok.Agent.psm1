@@ -1323,6 +1323,14 @@ try { Remove-Item -LiteralPath '$clean' -Force -ErrorAction SilentlyContinue } c
                 Start-Process -FilePath $psExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $clean) -WindowStyle Hidden -WorkingDirectory (Join-Path $env:SystemRoot 'System32')
                 return @{ ok = $true; out = 'uninstall scheduled; the agent removes itself shortly' }
             }
+            { $_ -in 'disable-user', 'enable-user', 'unlock-user' } {
+                $u = [string]$a.user; if ($u -notmatch '^[\p{L}\p{N}_.\- ]{1,64}$') { throw 'invalid user name' }
+                $lu = Get-LocalUser -Name $u -ErrorAction SilentlyContinue; if (-not $lu) { throw "no local account '$u' on this computer" }
+                Import-Module (Join-Path $InstallDir 'LogBok.Identity.psm1') -Force -DisableNameChecking
+                switch ($t) { 'disable-user' { Disable-LogBokUser -User $u } 'enable-user' { Enable-LogBokUser -User $u } default { Unlock-LogBokUser -User $u } }
+                if ($t -ne 'unlock-user' -and (Get-LocalUser -Name $u).Enabled -ne ($t -eq 'enable-user')) { throw "the account '$u' did not change" }
+                return @{ ok = $true; out = "$t $u done" }
+            }
             'logoff-session'  { Import-Module (Join-Path $InstallDir 'LogBok.Sessions.psm1') -DisableNameChecking; return @{ ok = $true; out = (Invoke-LBSessionAction -Id ([int]$a.id) -Action logoff) } }
             'disconnect-session' { Import-Module (Join-Path $InstallDir 'LogBok.Sessions.psm1') -DisableNameChecking; return @{ ok = $true; out = (Invoke-LBSessionAction -Id ([int]$a.id) -Action disconnect) } }
             'message-session' { Import-Module (Join-Path $InstallDir 'LogBok.Sessions.psm1') -DisableNameChecking; return @{ ok = $true; out = (Invoke-LBSessionAction -Id ([int]$a.id) -Action message -Text ([string]$a.text)) } }
