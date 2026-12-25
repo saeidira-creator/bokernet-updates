@@ -12,11 +12,11 @@ Import-Module (Join-Path $root 'LogBok.Syslog.psm1') -Force
 
 $cfg = Get-LogBokConfig
 Import-Module (Join-Path $root 'LogBok.Jobs.psm1') -Force -DisableNameChecking
-if (-not (Test-LBJobEnabled $cfg 'Syslog')) { Write-Host 'Syslog در config غیرفعال است (Jobs.Syslog).' -ForegroundColor Yellow; return }
+if (-not (Test-LBJobEnabled $cfg 'Syslog')) { Write-Host 'The Syslog job is off (Jobs.Syslog).' -ForegroundColor Yellow; return }
 if (-not $Port) { $Port = if ($cfg.Syslog.Port) { [int]$cfg.Syslog.Port } else { 514 } }
 
 try {
     Start-LBSyslogListener -Config $cfg -Port $Port -RunSeconds $RunSeconds
 } catch {
-    Write-LogBokLog -Message "خطا در سرورِ Syslog: $($_.Exception.Message)" -Level ERROR -Config $cfg
+    Write-LogBokLog -Message "خطا در سرورِ Syslog | syslog server failed: $($_.Exception.Message)" -Level ERROR -Config $cfg
 }
