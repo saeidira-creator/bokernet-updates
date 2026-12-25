@@ -405,7 +405,7 @@ function Send-LBEmailOtp {
     param([string]$StateDir, [string]$Id, [string]$Email, $Config)
     $code = ('{0:D6}' -f (Get-Random -Minimum 0 -Maximum 1000000))
     Set-LB2FATicketEmail -StateDir $StateDir -Id $Id -CodeHash (New-LBPwHash $code) -Expires (Get-Date).AddMinutes(5)
-    $body = "کدِ ورودِ یک‌بارمصرفِ LogBok: $code`r`n`r`nLogBok one-time sign-in code: $code`r`n(۵ دقیقه معتبر | valid for 5 minutes)"
+    $body = if ([string]$Config.Language -eq 'en') { "LogBok one-time sign-in code: $code`r`n(valid for 5 minutes)" } else { "کد ورود یک‌بارمصرف لاگ‌بوک: $code`r`n(۵ دقیقه معتبر است)" }
     try { Send-LogBokMail -Subject 'کدِ ورود | sign-in code' -Body $body -To @($Email) -Config $Config | Out-Null; return $true } catch { return $false }
 }
 function Test-LB2FACode {
