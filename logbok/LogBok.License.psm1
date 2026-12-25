@@ -25,6 +25,10 @@ $script:PublicKeyXml = @'
 <RSAKeyValue><Modulus>1A02iEiVxN6W6NzLWNaWa8D6tbnIVih4ysT/wYt7UC4kLJfyY3oasV8k9DQmG+RXexs7WoSINUVHmm5KMo/o6y0yoGEqESG/EJonF0wqsJ7EK2PEr/2FkiioA9pMVhjydJYa6XzOR08J9slj2r2uwk7HtRnAluL6r5DvqWqkKuTNf1ywYH4MNs3hl0yUfgnh89nVISAwhoFymn1RBIwtWiQArnqqTR+kTHVczcpiRmkY9MjwGuTU2knMCCCe0sT5XlioEzCuyS72fL56cpaRJ3DbY7zlGihTn2caGBZ9CBkdKQ+JrYzepnLXMeSvBrm4lMC5wB+uQRcJf2H1BmQUzQ==</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>
 '@
 # >>> PUBLIC-KEY-END
+# >>> UPDATE-KEYS-BEGIN  (auto-filled by owner\update-key.ps1; signs updates only, never licenses)
+$script:UpdateKeysXml = @()
+$script:UpdateKeysXml += '<RSAKeyValue><Modulus>tZCdPonOGo6mzw2Ee9K1GsazETnC3Loi33ZAM2VOuNqogbfPHRgeiZvzX06d3lQkz3UD1pIsI2fCAaX5VuM6Q72N8SDAuAjYczmLwhFZvkvvDUPyD0AulFhP3z9hNIbxMojSxqIg2vAiI92z96XOy6RZkq87UetZLsYdoIVAlBJxMW5oFOahxrw+i+KgBchUOQ/fKGC20b7ICTwP4zfbQGBEewPpAzo2CaUbihugYqZVoMewfCh2e+S43sl/EJevI9R6lTO5gR1nIq9rUc8hd14OqeevuRSb+L0oANgoQYBAX5QUz5YFkeLrRmjcnS8SyHuDPYlf86tYeeTr8LbQvSVywxpmxevYzJA5JqSdLB8Ia8Flothsz5QwqjYCr3CPjzKdBJg6z5XPorlA3pZW761TH8Qx3pNihLXckBa9jTxqX0tVfX72cmKn9hkW+f8Pn47Td2XD6nuJxfQcrPi8F4lsPYhFC8zDZhQnLNpynNDRr2SMf67a9gxFyitv5B09</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+# >>> UPDATE-KEYS-END
 
 $script:Header   = 'LOGBOK-LICENSE-2'
 $script:Inv      = [Globalization.CultureInfo]::InvariantCulture
@@ -283,7 +287,8 @@ function Install-LogBokLicense {
 
 # human-readable reason for invalidity (fa / en)
 function Get-LogBokLicenseReasonText {
-    param($License, [string]$Lang = 'both')
+    param($License, [string]$Lang = '')
+    if (-not $Lang) { try { $Lang = if ([string](Get-LogBokConfig).Language -eq 'en') { 'en' } else { 'fa' } } catch { $Lang = 'fa' } }
     $code = if ($License.DeviceCode) { $License.DeviceCode } else { '?' }
     $fa = $null; $en = $null
     switch -Wildcard ([string]$License.Reason) {
@@ -319,6 +324,21 @@ function Test-LogBokSignature {
     } catch { return $false }
 }
 
-Export-ModuleMember -Function Test-LogBokLicense, Install-LogBokLicense, Get-LogBokDeviceCode, Test-LogBokDeviceCodeFormat, `
+# v2.1.28: the separate update-signing key. $null = no such key known yet, else $true/$false
+function Test-LBUpdateKeySignature {
+    param([byte[]]$Data, [byte[]]$Signature)
+    if (-not @($script:UpdateKeysXml).Count) { return $null }
+    foreach ($k in $script:UpdateKeysXml) {
+        try {
+            $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+            $rsa.PersistKeyInCsp = $false
+            $rsa.FromXmlString($k)
+            if ($rsa.VerifyData($Data, 'SHA256', $Signature)) { return $true }
+        } catch { }
+    }
+    return $false
+}
+
+Export-ModuleMember -Function Test-LBUpdateKeySignature, Test-LogBokLicense, Install-LogBokLicense, Get-LogBokDeviceCode, Test-LogBokDeviceCodeFormat, `
     Get-LogBokLicenseReasonText, Test-LogBokSeat, ConvertFrom-B64Url, Test-LogBokSignature, `
     ConvertFrom-LBLicenseText, ConvertTo-LBLimitsText, ConvertFrom-LBLimitsText, Get-LBLicensePayload, Get-LBLicenseFile, ConvertTo-LBCleanLicenseText
