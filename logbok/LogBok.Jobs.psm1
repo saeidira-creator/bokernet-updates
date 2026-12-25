@@ -124,7 +124,7 @@ function Stop-LBOrphanJob {
     $n = 0
     try {
         $me = $PID
-        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction Stop)) {
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe' OR Name='LogBok.exe'" -ErrorAction Stop)) {
             if ($p.ProcessId -eq $me) { continue }
             $cl = [string]$p.CommandLine
             if ($cl -and $cl -like ('*' + $Job.Script + '*')) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; $n++ } catch { } }
@@ -139,6 +139,8 @@ function Register-LBJob {
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$InstallDir\$($Job.Script)`""
     if ($Job.Args) { $arg += " $($Job.Args)" }
+    # server jobs that already run with the compiled program (LogBok.Engine.psm1) keep it when the task is created again
+    if (-not $RunAs -and (Get-Command Get-LBJobCommand -ErrorAction SilentlyContinue)) { try { $jc = Get-LBJobCommand -Job $Job -InstallDir $InstallDir; $ps = $jc.Exe; $arg = $jc.Arg } catch { } }
     $act = New-ScheduledTaskAction -Execute $ps -Argument $arg -WorkingDirectory $InstallDir
     $limit = if ($Job.NoLimit) { [TimeSpan]::Zero } else { New-TimeSpan -Hours 1 }
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
