@@ -768,6 +768,11 @@
       ap_pending: 'waiting', ap_approved: 'approved', ap_rejected: 'rejected', ap_cancelled: 'cancelled', ap_expired: 'expired', apWaitOther: 'waiting for another administrator', auTitle: 'Console action log', auLead: 'Everything done in the console, with name and time. Each line is chained to the one before it, so tampering shows.', auOk: 'The log chain is intact', auBad: 'The log was changed or is damaged. First break: ', auNone: 'Nothing recorded yet'
     }
   };
+  var D33 = {
+    fa: { enTitle: 'برنامه کامپایل‌شده', enLead: 'کارهای این سرور به جای اسکریپت با یک فایل اجرایی انجام می‌شوند. جابه‌جایی مرحله‌به‌مرحله است و اگر کاری دو بار خطا بدهد، خودش به اسکریپت برمی‌گردد.', en_ok: 'سالم', en_blocked: 'ضدویروس جلویش را گرفته', en_error: 'اجرا نشد', en_waiting: 'در حال دریافت', en_none: 'هنوز نرسیده', en_off: 'خاموش', enPc: 'سیستم', enAv: 'ضدویروس این سیستم', enFile: 'فایلی که باید مستثنی شود', enHash: 'اثر انگشت فایل', enOn: 'روشن کردن', enOff: 'خاموش کردن', enCheck: 'بررسی دوباره', enAsked: 'تا دو دقیقه دیگر بررسی می‌شود', enCount: 'کارهایی که با برنامه اجرا می‌شوند', enExe: 'برنامه', enScr: 'اسکریپت', enBack: 'موقتا اسکریپت', enHow: 'روش اجرا', enBl: 'این فایل را در ضدویروس همین سیستم مستثنی کنید و بعد دکمه بررسی دوباره را بزنید. تا آن زمان همه کارها با اسکریپت ادامه دارد.' },
+    en: { enTitle: 'Compiled program', enLead: 'The jobs of this server run from one program file instead of scripts. They change over step by step, and a job that fails twice goes back to its script by itself.', en_ok: 'Works', en_blocked: 'Blocked by antivirus', en_error: 'Did not run', en_waiting: 'Being fetched', en_none: 'Not delivered yet', en_off: 'Off', enPc: 'Computer', enAv: 'Antivirus of this computer', enFile: 'File to allow', enHash: 'File fingerprint', enOn: 'Turn on', enOff: 'Turn off', enCheck: 'Check again', enAsked: 'It will be checked within two minutes', enCount: 'Jobs that run with the program', enExe: 'Program', enScr: 'Script', enBack: 'Script for now', enHow: 'Runs with', enBl: 'Allow this file in the antivirus of this computer, then press Check again. Until then all jobs go on with the scripts.' }
+  };
+  for (var L33 in D33) { for (var k33 in D33[L33]) { D[L33][k33] = D33[L33][k33]; } }
   for (var L31 in D31) { for (var k31 in D31[L31]) { D[L31][k31] = D31[L31][k31]; } }
   // v2.1.29: no English phrases in the Persian console (product, protocol and file names stay)
   var FA29 = {
@@ -2078,10 +2083,24 @@
     api('/api/jobs').then(function (j) {
       v = page(t('jobs'), t('jobsLead'));
       var rows = arr(j.items).map(function (x) { return el('tr', null, el('td', null, sevDot(!x.enabled ? 'Info' : (x.state === 'Missing' ? 'Fail' : (x.healthy ? 'OK' : 'Warn'))), x.name), el('td', { cls: 'muted', text: x.purpose }), el('td', { text: x.enabled ? x.state : 'off' }), el('td', { cls: 'num muted nw', text: x.last }), el('td', { cls: 'mono muted', text: x.code }), el('td', { cls: 'num muted nw', text: x.next }), el('td', null, x.enabled && x.state !== 'Missing' ? btn(t('runNow'), function (e) { var b = e.target; b.disabled = true; api('/api/jobs/run', { name: x.name }).then(function () { flash(t('started') + ': ' + x.name); setTimeout(vJobs, 3000); }).catch(function (er) { b.disabled = false; fail(er); }); }, 'sm') : null)); });
-      var c = card(t('jobs')); c.appendChild(table([t('name'), t('purpose'), t('state'), t('lastRun'), 'code', t('next'), ''], rows)); v.appendChild(c);
+      var eb = el('div'); v.appendChild(eb); engineCard(eb);
+      var c = card(t('jobs')); c.appendChild(table([t('name'), t('purpose'), t('state'), t('lastRun'), S.lang === 'en' ? 'code' : 'کد', t('next'), ''], rows)); v.appendChild(c);
     }).catch(fail);
   }
 
+  function engineCard(box) {
+    api('/api/engine').then(function (e) {
+      clear(box); var bad = e.status === 'blocked', J = arr(e.jobs), n = J.filter(function (x) { return x.mode === 'exe'; }).length, ro = S.meta && S.meta.role === 'viewer';
+      var c = card(t('enTitle'), pill(e.status === 'ok' ? 'OK' : (bad || e.status === 'error' ? 'Fail' : 'none'), t('en_' + e.status))); box.appendChild(c);
+      c.appendChild(el('p', { cls: 'lead', text: t('enLead') }));
+      if (bad) c.appendChild(el('div', { cls: 'flash err', text: t('enBl') }));
+      c.appendChild(el('div', { cls: 'kv' }, el('div', { cls: 'k', text: t('enPc') }), el('div', { text: e.computer }), e.av ? [el('div', { cls: 'k', text: t('enAv') }), el('div', { text: e.av })] : null,
+        bad ? [el('div', { cls: 'k', text: t('enFile') }), el('div', { cls: 'mono', dir: 'ltr', text: e.path }), el('div', { cls: 'k', text: t('enHash') }), el('div', { cls: 'mono wrap', dir: 'ltr', text: e.hash || '—' })] : null,
+        el('div', { cls: 'k', text: t('enCount') }), el('div', { cls: 'num', dir: 'ltr', text: n + ' / ' + J.length })));
+      c.appendChild(el('div', { style: 'margin:10px 0' }, J.map(function (x) { return el('span', { cls: 'chip' }, x.name + ' · ' + (x.mode === 'exe' ? t('enExe') : (x.back ? t('enBack') : t('enScr')))); })));
+      if (!ro) c.appendChild(el('div', { cls: 'acts' }, btn(t('enCheck'), function () { api('/api/engine', {}).then(function () { flash(t('enAsked')); }).catch(fail); }, 'sm'), btn(e.enabled ? t('enOff') : t('enOn'), function () { api('/api/engine', { enabled: !e.enabled }).then(function () { flash(t('enAsked')); engineCard(box); }).catch(fail); }, 'sm')));
+    }).catch(fail);
+  }
   // ---------------- settings
   function vSettings() {
     var v = page(t('settings'), t('setLead')); v.appendChild(spinner());
