@@ -47,39 +47,15 @@ $arch = $null; try { Import-Module (Join-Path $root 'LogBok.Archive.psm1') -Forc
 $toprisk = @(); try { Import-Module (Join-Path $root 'LogBok.Risk.psm1') -Force; $toprisk = @(Get-LBTopRisk -Config $cfg -Top 8) } catch {}
 
 # زبانِ رابط از config | UI language from config: 'fa' | 'en' | 'both'
-$lang = if ($cfg.Language) { [string]$cfg.Language } else { 'both' }
+$lang = if ([string]$cfg.Language -eq 'en') { 'en' } else { 'fa' }
 $isEn = ($lang -eq 'en')
 $catTitle = [ordered]@{}; foreach ($k in (Get-LBCategoryKeys)) { $catTitle[$k] = Get-LBCategoryTitle -Category $k -Config $cfg }
 # برچسب‌های رابط | UI strings
 function L($fa,$en){ if ($isEn) { return $en } elseif ($lang -eq 'fa') { return $fa } else { return "$fa / $en" } }
 # متنِ دوزبانهٔ «فارسی | English» → فقط نیمهٔ زبانِ رابط؛ در حالتِ انگلیسی پرانتزهای فارسی هم حذف می‌شوند
-function Txt([string]$s){
-  if (-not $s -or $lang -eq 'both') { return $s }
-  $parts = $s -split '\s\|\s', 2
-  if ($parts.Count -eq 2) { $s = if ($isEn) { $parts[1] } else { $parts[0] } }
-  if ($isEn) { $s = [regex]::Replace($s, '\s*\([^()]*[\u0600-\u06FF][^()]*\)', '') }
-  return $s.Trim()
-}
+function Txt([string]$s){ if (-not $s) { return $s }; return ([string](ConvertTo-LBOneLang $s $lang)).Trim() }
 # جزئیاتِ یافته در حالتِ انگلیسی: برچسب‌های فارسی → انگلیسی، «فارسی | English» → English
-$script:FaLabels = [ordered]@{
-  'تعداد ورودِ ناموفق در بازه'='Failed logons in window'; 'تعداد عملیات مخرب در بازه'='Destructive operations in window'
-  'تعداد تلاش ناموفق در بازه'='Failed attempts in window'; 'مجموع ورود ناموفق در بازه'='Total failed logons in window'
-  'کاربرانِ امتحان‌شده'='Users tried'; 'بخشی از اسکریپت'='Script excerpt'; 'نمونه فایل‌ها'='Sample files'
-  'میانهٔ معمول'='Usual median'; 'مقدار فعلی'='Current value'; 'کاربر هدف'='Target user'; 'کل درخواست'='Total requests'
-  'بارِ بلاک'='Block count'; 'در بازه'='In window'; 'سیستم'='Host'; 'مبدأ'='Source'; 'کاربر'='User'; 'توسط'='By'
-  'کشور'='Country'; 'دستگاه'='Device'; 'مقدار'='Value'; 'دلیل'='Reason'; 'شیء'='Object'; 'شدت'='Severity'
-  'پیام'='Message'; 'سرور'='Server'; 'پاکسازی'='Cleanup'; 'متریک'='Metric'; 'نوع'='Type'; 'منبع'='Source'
-  'تلاش'='Attempts'; 'تا'='Until'; 'سرویس‌ها'='Services'; 'صفت'='Attribute'; 'عملیات'='Operation'; 'رویداد'='Event'
-  'نشانه‌ها'='Indicators'; 'سند'='Document'; 'چاپگر'='Printer'; 'مولفه‌ها'='Components'; 'گروه'='Group'; 'عضو'='Member'
-}
-function TxtD([string]$s){
-  if (-not $s -or -not $isEn) { return $s }
-  $s = [regex]::Replace($s, '[\u0600-\u06FF][\u0600-\u06FF\u200c\u064b-\u0670 ]*/([A-Za-z][A-Za-z ]*)\s*:', '$1:')
-  foreach ($k in $script:FaLabels.Keys) { $s = [regex]::Replace($s, '(?<![\u0600-\u06FF\u200c])' + [regex]::Escape($k) + '(?=\s*:)', $script:FaLabels[$k]) }
-  $s = [regex]::Replace($s, '[\u0600-\u06FF][^|\n]*?\s\|\s', '')
-  $s = [regex]::Replace($s, '\s*\([^()]*[\u0600-\u06FF][^()]*\)', '')
-  return $s
-}
+function TxtD([string]$s){ if (-not $s) { return $s }; return (ConvertTo-LBOneLang $s $lang) }
 $dirAttr  = if ($isEn) { 'ltr' } else { 'rtl' }
 $langAttr = if ($isEn) { 'en' } else { 'fa' }
 $alignAttr = if ($isEn) { 'left' } else { 'right' }
@@ -103,7 +79,8 @@ foreach($role in @('Clients','FileServers','IIS','SQL','DomainControllers')){
   $used=@($inv|Where-Object{$_.Role -eq $role}).Count
   $over=($limit -ne '∞' -and $used -gt $limit)
   $bar= if($limit -ne '∞' -and $limit -gt 0){[math]::Min(100,[int]($used*100/$limit))}else{4}
-  $licRows+="<tr><td>$role</td><td class='num'>$used / $limit</td><td style='width:120px'><div class='bar'><i style='width:$bar%;background:$(if($over){'var(--crit)'}else{'var(--mint)'})'></i></div></td></tr>"
+  $roleN = if ($isEn) { $role } else { switch ($role) { 'Clients' { 'کلاینت‌ها' } 'FileServers' { 'فایل‌سرورها' } 'DomainControllers' { 'کنترلرهای دامنه' } default { $role } } }
+  $licRows+="<tr><td>$roleN</td><td class='num'>$used / $limit</td><td style='width:120px'><div class='bar'><i style='width:$bar%;background:$(if($over){'var(--crit)'}else{'var(--mint)'})'></i></div></td></tr>"
 }
 $agentRows=''
 foreach($a in $inv){
@@ -177,7 +154,7 @@ foreach($k in $catTitle.Keys){
   $sections+="<section class='panel' id='sec-$k' data-cat='$k'><h2>$($catTitle[$k]) <span class='count'>$($items.Count)</span></h2><table class='grid'><thead><tr><th>$(L 'سطح' 'Severity')</th><th>$(L 'زمان' 'Time')</th><th>$(L 'سیستم' 'Host')</th><th>$(L 'رویداد' 'Event')</th><th>$(L 'جزئیات' 'Details')</th></tr></thead><tbody>$rows</tbody></table></section>"
 }
 
-$licPill = if($lic.Valid){"<span class='pill ok'>$(L 'معتبر' 'Valid')$(if($lic.Permanent){' · ' + (L 'دائمی' 'permanent')})</span>"}else{"<span class='pill bad'>$(Enc $lic.Reason)</span>"}
+$licPill = if($lic.Valid){"<span class='pill ok'>$(L 'معتبر' 'Valid')$(if($lic.Permanent){' · ' + (L 'دائمی' 'permanent')})</span>"}else{"<span class='pill bad'>$(L 'نامعتبر' 'Invalid')</span>"}
 
 # پنلِ رخدادهای باز | open incidents panel
 $incRows=''
@@ -328,19 +305,19 @@ function Badge($n,$color){ if([int]$n -gt 0){ "<span class='b' style='background
 
 $html=@"
 <!DOCTYPE html><html dir="$dirAttr" lang="$langAttr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>$($brand.NameEn) — Dashboard</title>
+<title>$($brand.NameEn) $(L 'داشبورد' 'Dashboard')</title>
 <style>
 $fontCss
  /* پالتِ دفتر+نبض — حالتِ تاریک (پیش‌فرض) | ledger+pulse, dark */
  :root{
-   --bg:#0B1322;--surface:#111B2E;--surface2:#172338;--line:#223150;
-   --ink:#E5EAF4;--muted:#8A97B2;--brass:#7B96FF;--mint:#2FD0A0;
-   --crit:#FF5A6E;--warn:#F2B33D;--info:#57B4FF;--okpill:#2FD0A0;--pilltext:#0B1322}
+   --bg:#050A12;--surface:#0A1320;--surface2:#0E1A2A;--line:#1E2E44;
+   --ink:#EEF3F8;--muted:#8E9CB0;--brass:#E0A93E;--mint:#35D07F;
+   --crit:#FF4D5E;--warn:#FFB020;--info:#27B7F5;--okpill:#35D07F;--pilltext:#050A12}
  /* حالتِ روشن | light */
  :root[data-theme="light"]{
-   --bg:#F2F4F8;--surface:#FFFFFF;--surface2:#F5F7FB;--line:#E1E6EF;
-   --ink:#172033;--muted:#5E6A82;--brass:#3456E0;--mint:#0B9A73;
-   --crit:#D3364B;--warn:#B26B00;--info:#1F77C8;--okpill:#0B9A73;--pilltext:#FFFFFF}
+   --bg:#F1F5FB;--surface:#FFFFFF;--surface2:#EDF2FA;--line:#D3DEEF;
+   --ink:#14213D;--muted:#5B6780;--brass:#D0901F;--mint:#12803F;
+   --crit:#D9252A;--warn:#B96A08;--info:#1766D0;--okpill:#129A4B;--pilltext:#FFFFFF}
  *{box-sizing:border-box} html,body{max-width:100%} body{margin:0;overflow-x:clip;background:var(--bg);color:var(--ink);font-family:Vazirmatn,'Segoe UI',Tahoma,sans-serif;direction:$dirAttr;transition:background .2s,color .2s}
  /* نوارِ کناری ثابت: با اسکرول از دید خارج نمی‌شود | fixed sidebar: stays visible while scrolling */
  .rail{position:fixed;top:0;bottom:0;inset-inline-start:0;width:220px;background:var(--surface);border-inline-end:1px solid var(--line);padding:18px 14px;overflow-y:auto;z-index:30}
@@ -381,6 +358,8 @@ $fontCss
  .chip{display:inline-block;background:var(--surface2);border:1px solid var(--line);border-radius:20px;padding:2px 10px;font-size:11.5px;color:var(--ink);margin:2px 0}
  .chip.on{border-color:var(--mint);color:var(--mint)} .chip.off{opacity:.55}
  .pill{border-radius:20px;padding:2px 12px;font-size:12px;color:var(--pilltext);font-weight:600} .pill.ok{background:var(--okpill)} .pill.bad{background:var(--crit);color:#fff}
+ :root:not([data-theme="light"]) .pill.ok{background:#0B3A25;color:#B9F2D2;box-shadow:inset 0 0 0 1px #23935A}
+ :root:not([data-theme="light"]) .pill.bad{background:#5A1119;color:#FFD9DC;box-shadow:inset 0 0 0 1px #D23A46}
  .kv{display:grid;grid-template-columns:max-content 1fr;gap:9px 16px;font-size:13px;align-items:baseline} .kv .k{color:var(--muted)}
  .hint{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.8}
  .hint code{background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:11.5px;direction:ltr;unicode-bidi:isolate}
@@ -497,7 +476,7 @@ $fontCss
    <!-- ============ رویدادها | Events ============ -->
    <section class="view" id="v-events">
      <div class="vh"><h1>$(L 'رویدادها' 'Events')</h1><p>$(L "همهٔ یافته‌های $Hours ساعتِ اخیر، دسته‌بندی‌شده. با سطح، دسته یا جست‌وجو فیلتر کنید؛ روی هر ردیف کلیک کنید تا کاملش را ببینید." "All findings from the last $Hours hours by category. Filter by level, category or search; click a row to expand it.")</p></div>
-     <input class="search" id="lbsearch" type="search" placeholder="$(L 'جست‌وجو در رویدادها…' 'Search events…')" oninput="lbApplyEv()" aria-label="search events">
+     <input class="search" id="lbsearch" type="search" placeholder="$(L 'جست‌وجو در رویدادها…' 'Search events…')" oninput="lbApplyEv()" aria-label="$(L 'جست‌وجو در رویدادها' 'search events')">
      <div class="fbar">$sevChips</div>
      <div class="fbar">$catChips</div>
      $sections
