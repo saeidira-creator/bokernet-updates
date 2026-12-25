@@ -261,13 +261,14 @@ function Send-LBRoutedAlerts {
         $to = @($x.To | Where-Object { $_ } | Select-Object -Unique)
         if (-not $to.Count) { continue }
         $sevTag = switch ([string]$fd.Severity) { 'Critical' { 'CRITICAL' } 'Warning' { 'WARNING' } default { 'INFO' } }
-        $subject = if ($Config.Language -eq 'en') { "$sevTag [$($fd.Machine)]: $($fd.Title)" } else { "$(switch ([string]$fd.Severity) { 'Critical' { '🔴 بحرانی' } 'Warning' { '🟠 هشدار' } default { '🔵 اطلاع' } }) [$($fd.Machine)]: $($fd.Title)" }
+        $ttl = Get-LBOne ([string]$fd.Title) $Config
+        $subject = if ($Config.Language -eq 'en') { "$sevTag [$($fd.Machine)]: $ttl" } else { "$(switch ([string]$fd.Severity) { 'Critical' { '🔴 بحرانی' } 'Warning' { '🟠 هشدار' } default { '🔵 اطلاع' } }) [$($fd.Machine)]: $ttl" }
         if ($subject.Length -gt 180) { $subject = $subject.Substring(0, 180) + '…' }
         $body = New-LogBokAlertHtml -Finding $fd -Config $Config
         $fid = ''; try { $fid = Get-LBFindingId $fd } catch { }
         if ($fid -and $Config.Web -and $Config.Web.Enabled -ne $false) {
             $port = if ($Config.Web.Port) { [int]$Config.Web.Port } else { 8686 }
-            $body += "<p style='font-family:Tahoma,sans-serif;font-size:12px'><a href='http://localhost:$port/#/event/$fid'>Open in LogBok web console / باز کردن در کنسولِ وب</a></p>"
+            $body += "<p style='font-family:Tahoma,sans-serif;font-size:12px'><a href='http://localhost:$port/#/event/$fid'>$(if ($Config.Language -eq 'en') { 'Open in LogBok web console' } else { 'باز کردن در کنسول وب' })</a></p>"
         }
         if ($State -and [int]$State['mail::count'] -ge $cap) { Add-LBDigestItems -Config $Config -Routes @($x.Routes) -Overflow; continue }
         $ok = $false; $err = ''
@@ -341,7 +342,7 @@ function Send-LBAlertDigests {
     $now = Get-Date; $sent = 0; $sentP = @()
     $en = ($Config.Language -eq 'en')
     function LbEnc([string]$s) { [System.Net.WebUtility]::HtmlEncode($s) }
-    function LbPick([string]$s) { $pp = $s -split '\s\|\s', 2; if ($pp.Count -eq 2) { if ($en) { $pp[1].Trim() } else { $pp[0].Trim() } } else { $s } }
+    function LbPick([string]$s) { ([string](Get-LBOne $s $Config)).Trim() }
     function LbTm($v) { $d = ConvertTo-LBDate ([string]$v); if ($d) { if ($d.Date -eq (Get-Date).Date) { $d.ToString('HH:mm', $script:Inv) } else { $d.ToString('MM-dd HH:mm', $script:Inv) } } else { '' } }
     $rank = @{ Critical = 3; Warning = 2; Info = 1 }
     foreach ($g in ($items | Group-Object p)) {
@@ -364,9 +365,7 @@ function Send-LBAlertDigests {
             $sevTxt = if ($en) { $sev } else { switch ($sev) { 'Critical' { 'بحرانی' } 'Warning' { 'هشدار' } default { 'اطلاع' } } }
             $sevc = switch ($sev) { 'Critical' { '#c0392b' } 'Warning' { '#b7791f' } default { '#2e6fa8' } }
             # each details line is "فارسی | English: value" or plain text: keep the reader's language, first lines only
-            $dl = @(([string]$x.d) -split '\r?\n' | Where-Object { $_.Trim() } | Select-Object -First 3 | ForEach-Object {
-                $ln = $_.Trim(); $m2 = [regex]::Match($ln, '^(.*?)\s\|\s([^:|]{1,40}):\s*(.*)$')
-                if ($m2.Success) { $(if ($en) { $m2.Groups[2].Value } else { $m2.Groups[1].Value }) + ': ' + ((($m2.Groups[3].Value -split '،\s*') | ForEach-Object { LbPick $_ }) -join '، ') } else { LbPick $ln } })
+            $dl = @((Get-LBOne ([string]$x.d) $Config) -split '\r?\n' | Where-Object { $_.Trim() } | Select-Object -First 3 | ForEach-Object { $_.Trim() })
             $det = $dl -join ' · '
             if ($det.Length -gt 260) { $det = $det.Substring(0, 260) + '…' }
             $cnt = if ($t.Count -gt 1) { "<b>$($t.Count)</b>" } else { '1' }
@@ -385,11 +384,17 @@ function Send-LBAlertDigests {
         $link = ''
         if ($Config.Web -and $Config.Web.Enabled -ne $false) { $port = if ($Config.Web.Port) { [int]$Config.Web.Port } else { 8686 }; $link = "<p style='font-size:12px'><a href='http://localhost:$port/#/events'>$(if ($en) { 'Open the events in the LogBok console' } else { 'دیدنِ رویدادها در کنسولِ لاگ‌بوک' })</a></p>" }
         $sum = if ($en) { "$($issues.Count) issue(s) · $($g.Count) event(s) · $($hosts.Count) computer(s)" + $(if ($span) { " · $span" }) } else { "$($issues.Count) مورد · $($g.Count) رویداد · $($hosts.Count) سیستم" + $(if ($span) { " · $span" }) }
-        $body = "<div dir='$dir' style='font-family:Tahoma,Segoe UI,sans-serif;font-size:13px;color:#1d2433;text-align:$al'>" +
-            "<h3 style='margin:0 0 4px'>$(LbEnc $pn)</h3><div style='color:#5b6472;margin-bottom:10px'>$sum</div>" +
-            $(if ($help) { "<div style='background:#f4f7fb;border-$($al):4px solid #d9a441;padding:8px 10px;margin-bottom:12px'>$(LbEnc $help)</div>" }) +
-            "<table style='border-collapse:collapse;width:100%;max-width:980px' cellspacing='0'><tr style='background:#eef2f7'>" + (($hdr | ForEach-Object { "<th style='padding:6px 8px;text-align:$al'>$(LbEnc $_)</th>" }) -join '') + "</tr>$($rows -join '')</table>$more$link" +
-            "<p style='font-size:11px;color:#8a93a3'>$(if ($en) { 'Repeated events are counted in one row. To stop an item you do not need, open it in the console and choose Mute.' } else { 'رویدادهای تکراری در یک ردیف شمرده شده‌اند. برای قطعِ موردی که لازم ندارید، آن را در کنسول باز کنید و «بی‌صدا» را بزنید.' })</p></div>"
+        $note = if ($en) { 'Repeated events are counted in one row. To stop an item you do not need, open it in the console and choose Mute.' } else { 'رویدادهای تکراری در یک ردیف شمرده شده‌اند. برای قطع موردی که لازم ندارید، آن را در کنسول باز کنید و «بی‌صدا» را بزنید.' }
+        $tblH = "<table style='width:100%' cellpadding='0' cellspacing='0' border='0'><tr>" + (($hdr | ForEach-Object { "<th style='background:#EDF2FA;padding:8px;text-align:$al;color:#14213D'>$(LbEnc $_)</th>" }) -join '') + "</tr>$($rows -join '')</table>$more$link<p style='font-size:12px;color:#6B7690'>$note</p>"
+        $body = $null
+        try {
+            if (-not (Get-Command New-LBThemePage -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.ReportTheme.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+            $nWarn = @($g.Group | Where-Object { $_.sev -eq 'Warning' }).Count
+            $kp = New-LBThemeKpis -En:$en -Items @(@{ kind = 'crit'; v = $nCrit; l = $(if ($en) { 'Critical' } else { 'بحرانی' }); d = '&nbsp;' }, @{ kind = 'warn'; v = $nWarn; l = $(if ($en) { 'Warnings' } else { 'هشدار' }); d = '&nbsp;' }, @{ kind = 'info'; v = $g.Count; l = $(if ($en) { 'Total Events' } else { 'کل رویدادها' }); d = '&nbsp;' })
+            $hb = if ($help) { "<div style='background:#FDF7EA;border:1px solid #E3CB98;border-radius:10px;padding:10px 14px;margin:0 0 10px;font:500 13px/21px Vazirmatn,Segoe UI,Tahoma,sans-serif'>$(LbEnc $help)</div>" } else { '' }
+            $body = New-LBThemePage -En:$en -Title @($(if ($en) { 'Alert ' } else { 'خلاصه ' }), $(if ($en) { 'Digest' } else { 'هشدارها' })) -Subtitle $pn -Meta @(@{ icon = 'cal'; v = (Get-Date).ToString('yyyy-MM-dd', $script:Inv); l = $span }, @{ icon = 'srv'; v = [string]$hosts.Count; l = $(if ($en) { 'Computers' } else { 'سیستم' }) }) -Body ($kp + (New-LBThemeGap) + (New-LBThemeCard -En:$en -Icon 'list' -Title $(if ($en) { "$($issues.Count) issue(s)" } else { "$($issues.Count) مورد" }) -Body ("<div style='font:500 13px/20px Vazirmatn,Segoe UI,Tahoma,sans-serif;color:#1F2B46;padding-top:6px'>" + $hb + $tblH + '</div>')))
+        } catch { $body = $null }
+        if (-not $body) { $body = "<div dir='$dir' style='font-family:Tahoma,Segoe UI,sans-serif;font-size:13px;color:#1d2433;text-align:$al'><h3 style='margin:0 0 4px'>$(LbEnc $pn)</h3><div style='color:#5b6472;margin-bottom:10px'>$sum</div>$(if ($help) { "<p>$(LbEnc $help)</p>" })$tblH</div>" }
         $ok = $false; $err = ''
         try { $ok = [bool](Send-LogBokMail -Subject $subj -Body $body -Html -To $to -Config $Config) } catch { $err = $_.Exception.Message }
         if ($ok) { $sent++; $sentP += [string]$g.Name; if ($State) { $State['mail::count'] = [int]$State['mail::count'] + 1; $State['mail::fails'] = 0 } }
