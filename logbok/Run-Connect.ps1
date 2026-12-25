@@ -17,7 +17,7 @@ try {
         $n = Assert-LBMgmtAllow -Config $cfg -InstallDir $root
         if ($n -gt 0) { Write-LogBokLog -Message "مسیرِ مدیریت بازسازی شد: $n رول | management allow-rules (re)created: $n" -Config $cfg }
     }
-} catch { Write-LogBokLog -Message "خطا در محافظت از مسیرِ مدیریت: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "خطا در محافظت از مسیرِ مدیریت | protecting the management path failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # 1.5) detect roles of AD-imported sources (up to 20 each run)
 try {
@@ -31,7 +31,7 @@ try {
         $t.RolesDetected = $true; $changed = $true; $n++
     }
     if ($changed) { Save-LBTargets -Targets $all -InstallDir $root; $cfg = Get-LogBokConfig }
-} catch { Write-LogBokLog -Message "تشخیصِ نقشِ منابع: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "تشخیصِ نقشِ منابع | detecting source roles failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # 1.7) agent packages with the current server address + auto deployment policies
 try {
@@ -42,7 +42,7 @@ try {
         Import-Module (Join-Path $root 'LogBok.AgentDeploy.psm1') -Force -DisableNameChecking
         foreach ($m in @(Invoke-LBAgentPoliciesAuto -InstallDir $root -StateDir $sdA)) { Write-LogBokLog -Message ("سیاستِ استقرارِ ایجنت | agent policy: {0}" -f $m) -Config $cfg }
     }
-} catch { Write-LogBokLog -Message "استقرارِ ایجنت: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "استقرارِ ایجنت | agent deployment failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # 1.7.5) daily automatic agent-identity backup (if configured in the console)
 try {
@@ -50,7 +50,7 @@ try {
     Import-Module (Join-Path $root 'LogBok.Backup.psm1') -Force -DisableNameChecking
     $mB = Invoke-LBAutoBackup -StateDir (Get-LBStateDir -Config $cfg) -InstallDir $root
     if ($mB) { Write-LogBokLog -Message ("پشتیبانِ ایجنت‌ها | {0}" -f $mB) -Level $(if ($mB -match 'failed') { 'WARN' } else { 'INFO' }) -Config $cfg }
-} catch { Write-LogBokLog -Message "پشتیبانِ ایجنت‌ها: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "پشتیبانِ ایجنت‌ها | agent backup failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # 1.8) default alert profiles (once)
 try {
@@ -65,7 +65,7 @@ try {
         Import-Module (Join-Path $root 'LogBok.Reports.psm1') -Force -DisableNameChecking
         foreach ($x in @(Invoke-LBScheduledReports -Config $cfg)) { Write-LogBokLog -Message ("گزارشِ زمان‌بندی‌شده فرستاده شد | scheduled report sent: {0} ({1} files, {2})" -f $x.name, $x.files, $x.result) -Config $cfg }
     }
-} catch { Write-LogBokLog -Message "گزارشِ زمان‌بندی‌شده: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "گزارشِ زمان‌بندی‌شده | scheduled report failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # 2) connectivity test
 if (-not $cfg.Connectivity -or $cfg.Connectivity.Enabled -ne $false) {
@@ -91,5 +91,5 @@ if (-not $cfg.Connectivity -or $cfg.Connectivity.Enabled -ne $false) {
             if ($restored.Count) { Write-EventLog -LogName Application -Source 'LogBok' -EventId 9021 -EntryType Information -Message ("CONNECTIVITY restored on {0}: {1}" -f $env:COMPUTERNAME, (& $fmt $restored)) }
         } catch { }
         try { [IO.File]::WriteAllText($cfF, (ConvertTo-Json -InputObject $prev), (New-Object Text.UTF8Encoding($false))) } catch { }
-    } catch { Write-LogBokLog -Message "خطا در آزمونِ ارتباط: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    } catch { Write-LogBokLog -Message "خطا در آزمونِ ارتباط | connectivity test failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
