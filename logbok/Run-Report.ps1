@@ -33,15 +33,22 @@ $start = (Get-Date).AddHours(-$Hours)
 $now = Get-LBDate 'yyyy-MM-dd HH:mm'
 Write-LogBokLog -Message "گزارش‌گیری برای $Hours ساعت اخیر | report for the last $Hours hours" -Config $cfg
 
+# time budget: Windows stops this job after one hour; the checks may use 30 minutes, then the report is made with what is there
+$global:LBDeadline = (Get-Date).AddMinutes(30); $global:LBDeadlineHit = $false; $incomplete = $false
 try { $findings = @(Invoke-LogBokDetectors -Config $cfg -Start $start) }
 catch { Write-LogBokLog -Message "خطا در آشکارسازها | detectors failed: $($_.Exception.Message)" -Level ERROR -Config $cfg; $findings = @() }
 
 # تحلیل رفتار (UEBA) + به‌روزرسانیِ روزانهٔ خط‌پایه | anomalies + baseline learning
-if ($cfg.Enabled.Behavior -ne $false) {
+if ($cfg.Enabled.Behavior -ne $false -and (Get-Date) -lt $global:LBDeadline) {
     try { Import-Module (Join-Path $root 'LogBok.Behavior.psm1') -Force -DisableNameChecking
           $findings += Get-LogBokAnomalies -Config $cfg -Start $start -UpdateBaseline }
     catch { Write-LogBokLog -Message "خطا در تحلیل رفتار | behavior analysis failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
+if ($global:LBDeadlineHit) {
+    Write-LogBokLog -Message "زمان گزارش تمام شد و بخشی از رویدادها بررسی نشد | the report ran out of time; some events were not checked" -Level WARN -Config $cfg
+    $incomplete = $true
+}
+$global:LBDeadline = $null
 try { Import-Module (Join-Path $root 'LogBok.Mitre.psm1') -Force -DisableNameChecking; $findings = @($findings | Add-LBMitreTag) } catch {}
 
 # --- look: the shared light report theme (v2.1.28) ---
@@ -114,12 +121,13 @@ foreach ($cat in (Get-LBCategoryKeys)) {
 # --- the daily summary ---
 $c = @($findings | Where-Object Severity -eq 'Critical').Count; $w = @($findings | Where-Object Severity -eq 'Warning').Count; $tot = @($findings).Count
 $alerts = $c + $w
-$ok = ($c -eq 0)
+$ok = ($c -eq 0 -and -not $incomplete)
 $sumTxt = if ($tot -eq 0) { L 'در این بازه هیچ موردی ثبت نشد.' 'No findings were recorded in this period.' }
     else {
         $x1 = L "در این بازه لاگ‌بوک $(Num $alerts) هشدار امنیتی ثبت کرد که $(Num $c) مورد آن بحرانی است." "In this reporting period, LogBok detected $(Num $alerts) security alert(s), including $(Num $c) critical."
         $x2 = if ($c) { L 'موارد بحرانی باید امروز بررسی شوند.' 'The critical items need attention today.' } else { L 'مورد بحرانی وجود ندارد.' 'There are no critical incidents.' }
         "$x1<br>$x2" }
+if ($incomplete) { $sumTxt += '<br><b>' + (L 'این گزارش کامل نیست: حجم رویدادها زیاد بود و بخشی از آن‌ها بررسی نشد.' 'This report is incomplete: there were too many events and some were not checked.') + '</b>' }
 $body = New-LBThemeSummary -En:$isEn -Ok:$ok -Title (L 'خلاصه مدیریتی' 'Executive Summary') -Text $sumTxt -StatusLabel (L 'وضعیت امنیتی' 'Security Status') -Status $(if ($ok) { L 'عادی' 'Normal' } else { L 'نیازمند توجه' 'Attention' })
 $body += New-LBThemeGap
 $body += New-LBThemeKpis -En:$isEn -Items @(
