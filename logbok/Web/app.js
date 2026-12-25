@@ -745,6 +745,36 @@
     en: { viewAll: 'View all', rkApps: 'Applications', rkData: 'Data', stActive: 'Active', ovOtherRep: 'Other reports', orFailed: 'Failed sign-ins', orMalware: 'Malware & antivirus', orAdChg: 'AD & GPO changes', orBlocked: 'Blocked IPs', orSessions: 'Live sessions', orAll: 'All reports', dcComputer: 'Computer', myAccount: 'My account', refreshNow: 'Refresh this page' }
   };
   for (var L22 in D22) { for (var k22 in D22[L22]) { D[L22][k22] = D22[L22][k22]; } }
+  // v2.1.29: no English phrases in the Persian console (product, protocol and file names stay)
+  var FA29 = {
+    alLead: 'جلوی اجرای برنامه‌های انتخاب‌شده را بگیرید، یا فقط هشدار بدهید. این کار با AppLocker ویندوز انجام می‌شود.',
+    adDepLead: 'روش امن و پیشنهادی بالاست: یک کلیک و همه سیستم‌های دامنه با سیاست گروهی (GPO)، بدون باز کردن هیچ پورت. «سیاست‌ها»ی پایین برای وقتی است که فقط بخشی از دامنه (OU یا گروه خاص) را می‌خواهید.',
+    adAcctHint: 'حساب مدیر دامنه لازم است و رمزگذاری‌شده (DPAPI) روی همین سرور ذخیره می‌شود. «بررسی و خواندن دوباره» آمار را تازه می‌کند.',
+    dm_gpo: 'فقط GPO (اسکریپت راه‌اندازی)',
+    adHow2: '• GPO: یک GPO با اسکریپت راه‌اندازی ساخته و روی OUها لینک می‌شود؛ سیستم‌ها در راه‌اندازی بعدی خودشان ایجنت را نصب یا به‌روز می‌کنند (خاموش‌ها و سیستم‌های آینده هم).',
+    adHow3: '• شامل/مستثنا: فقط اعضای گروه‌های «شامل» (حتی تودرتو) و هرگز اعضای گروه‌های «مستثنا»؛ در GPO هم با فیلتر امنیتی اعمال می‌شود.',
+    epAppHow: 'ایجنت مسیر واقعی برنامه را روی هر سیستم پیدا می‌کند (پوشه برنامه‌ها، پوشه کاربران و برنامه‌های در حال اجرا) و برایش قاعده خروجی فایروال ویندوز می‌سازد. با حذف سیاست، قاعده‌ها خودکار برداشته می‌شوند.',
+    rpLead: 'بیش از ۶۰ گزارش آماده: ورود، قفل‌شدن حساب، تغییر گروه‌ها، اجرای برنامه، سرویس، فایل، سیستم‌ها و نرم‌افزارها. فیلترها بی‌درنگ اعمال می‌شوند؛ خروجی CSV برای اکسل و ارسال خودکار با ایمیل.',
+    uaLead: 'همه فعالیت‌های یک کاربر در یک صفحه: ورودها و مبدأها، ناموفق‌ها و قفل‌شدن، دسترسی مدیر، تغییراتی که انجام داده یا روی او انجام شده، برنامه‌ها و یافته‌های امنیتی، با امتیاز ریسک.',
+    ptLead: 'به‌روزرسانی‌های ویندوز در پنجره زمانی تعیین‌شده خودکار دانلود و نصب می‌شوند.',
+    adNoDomain: 'هنوز دامنه‌ای وصل نشده؛ آدرس DC و حساب مدیر دامنه را وارد کنید و «اتصال و ذخیره» را بزنید.',
+    olS1: 'یک پنجره PowerShell را با دسترسی مدیر باز کنید.',
+    qiUserHint: 'بدون دامنه: حساب داخلی Administrator. در دامنه: DOMAIN\\نام‌کاربر (از مدیران دامنه).',
+    qiManualIntro: 'فایروال این سیستم همه راه‌ها را بسته است. فقط یک‌بار این خط را روی خود سیستم در PowerShell با دسترسی مدیر بزنید؛ از این به بعد همه‌چیز خودکار است:',
+    spDomLead: 'فقط نام‌کاربری و گذرواژه مدیر دامنه را یک‌بار در «دامنه‌ها» (پایین) وارد کنید و این دکمه را بزنید. لاگ‌بوک یک سیاست گروهی (GPO) می‌سازد؛ هر سیستم دامنه خودش از کنترلر دامنه و پورت 8687 این سرور ایجنت را می‌گیرد. روی هیچ کلاینتی پورتی باز نمی‌شود و سرور هم به هیچ کلاینتی وصل نمی‌شود.',
+    spDom1: 'دامنه را با حساب مدیر دامنه اضافه کنید (همین صفحه، «دامنه‌ها»).',
+    spDom3: 'سیستم‌ها در به‌روزرسانی بعدی سیاست گروهی (حداکثر حدود ۹۰ دقیقه، یا با ری‌استارت) نصب و وصل می‌شوند؛ سیستم‌های تازه دامنه هم خودشان اضافه می‌شوند.',
+    spDomConfirm: 'یک سیاست گروهی (GPO) برای نصب ایجنت روی همه سیستم‌های این دامنه ساخته و لینک شود؟',
+    spDomDone: 'سیاست گروهی ساخته و لینک شد.',
+    adDashTitle: 'داشبورد اکتیودایرکتوری',
+    adDash7d: 'اکتیودایرکتوری، ۷ روز',
+    mailModeHint: 'نرم: قابل بازیابی از پوشه موارد بازیابی · سخت: حذف دائمی.',
+    mailPurgeWarn: '⚠ حذف از صندوق کاربران از مسیر رسمی Exchange انجام می‌شود تا دیتابیس و Outlook سالم بمانند.',
+    acc2faTotpStep: 'این کد مخفی را در برنامه تأیید هویت گوشی وارد کن (ورود دستی کلید)، بعد کد ۶رقمی را اینجا بزن:',
+    login2faTotp: 'برنامه تأیید هویت',
+    eventId: 'شناسه رویداد'
+  };
+  for (var k29 in FA29) { D.fa[k29] = FA29[k29]; }
   function titleCase(s) { return s.replace(/(^|[\s\/(\-–·])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
   function t(k) {
     var d = D[S.lang] || D.fa; var v = (k in d) ? d[k] : ((k in D.en) ? D.en[k] : k);
@@ -761,13 +791,13 @@
         if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
         var v = attrs[k];
         if (v === null || v === undefined || v === false) continue;
-        if (k === 'text') n.textContent = String(v);
+        if (k === 'text') n.textContent = one(String(v));
         else if (k === 'cls') n.className = v;
         else if (k.slice(0, 2) === 'on' && typeof v === 'function') n.addEventListener(k.slice(2), v);
         else if (k === 'style') n.style.cssText = String(v);   // CSSOM: allowed under the strict CSP (no inline style attributes)
         else if (k === 'value') n.value = v;
         else if (k === 'checked') n.checked = !!v;
-        else n.setAttribute(k, v === true ? '' : String(v));
+        else n.setAttribute(k, v === true ? '' : (k === 'title' || k === 'placeholder' || k === 'aria-label' ? one(String(v)) : String(v)));
       }
     }
     for (var i = 2; i < arguments.length; i++) add(n, arguments[i]);
@@ -776,14 +806,28 @@
   function add(n, c) {
     if (c === null || c === undefined || c === false) return;
     if (Array.isArray(c)) { c.forEach(function (x) { add(n, x); }); return; }
-    if (typeof c === 'string' || typeof c === 'number') { n.appendChild(document.createTextNode(String(c))); return; }
+    if (typeof c === 'string' || typeof c === 'number') { n.appendChild(document.createTextNode(one(String(c)))); return; }
     n.appendChild(c);
   }
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
   function arr(x) { return Array.isArray(x) ? x : (x === null || x === undefined ? [] : [x]); }
   function $(id) { return document.getElementById(id); }
   function splitList(s) { return String(s || '').split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
-  function bil(s) { s = String(s || ''); var i = s.indexOf(' | '); if (i < 0) return s; return S.lang === 'en' ? s.slice(i + 3) : s.slice(0, i); }
+  // ONE language: of each "فارسی | English" pair (either order, line by line) only the half in the console's language stays
+  var FAR = /[\u0600-\u06FF]/;
+  function one(s, sep) {
+    if (typeof s !== 'string' || !FAR.test(s) || !/[A-Za-z]/.test(s) || s.search(sep || / \| /) < 0) return s;
+    var en = S.lang === 'en';
+    return s.split('\n').map(function (line) {
+      var p = line.split(sep || / \| /), o = [];
+      for (var i = 0; i < p.length; i++) {
+        var a = p[i], b = p[i + 1];
+        if (b !== undefined && FAR.test(a) !== FAR.test(b) && /[A-Za-z]{2}/.test(FAR.test(a) ? b : a) && !(/^[^:]{1,40}:\s*\S/.test(a) && /^[^:]{1,40}:\s*\S/.test(b))) { o.push((FAR.test(a) === en) ? b : a); i++; } else o.push(a);
+      }
+      return o.join(' | ').trim();
+    }).join('\n');
+  }
+  function bil(s) { return one(String(s || '')); }
   // bilingual name that may carry a 'digest: ' prefix (alert history)
   function bilp(s) { s = String(s || ''); var m = /^(digest:\s*)([\s\S]*)$/.exec(s); return m ? m[1] + bil(m[2]) : bil(s); }
   function sevName(s) { return s === 'Critical' ? t('crit') : (s === 'Warning' ? t('warn') : t('info')); }
@@ -797,12 +841,7 @@
   // server messages are bilingual ("فارسی | English" or "English / فارسی"): show only the current language
   function loc(v) {
     if (typeof v !== 'string' || !v) return v;
-    var fa = /[\u0600-\u06FF]/;
-    if (!fa.test(v)) return v;
-    var parts = v.split(/\s+[|\/]\s+/);
-    if (parts.length < 2) return v;
-    var want = parts.filter(function (p) { return S.lang === 'en' ? !fa.test(p) : fa.test(p); });
-    return want.length ? want.join(' — ') : v;
+    var r = one(v); return r === v ? one(v, /\s+\/\s+/) : r;
   }
   function api(path, body, opts) {
     var opt = { credentials: 'same-origin', headers: {} };
@@ -835,7 +874,7 @@
   }
   var flashTimer = null;
   function flash(msg, ok) {
-    var f = $('flash'); clear(f); f.className = 'flash ' + (ok === false ? 'err' : 'ok'); f.textContent = msg; f.hidden = false;
+    var f = $('flash'); clear(f); f.className = 'flash ' + (ok === false ? 'err' : 'ok'); f.textContent = loc(msg); f.hidden = false;
     if (flashTimer) clearTimeout(flashTimer);
     flashTimer = setTimeout(function () { f.hidden = true; }, ok === false ? 9000 : 4000);
     window.scrollTo(0, 0);
@@ -1041,7 +1080,7 @@
   }
   function brandLockup(cls) {
     return el('div', { cls: 'lockup ' + (cls || '') }, el('img', { cls: 'bmark', src: 'logo.svg?v=10', alt: '', width: '110', height: '90' }),
-      el('div', { cls: 'wm' }, el('span', { cls: 'l1', text: 'Log' }), el('span', { cls: 'l2', text: 'Bok' })), el('div', { cls: 'sp', text: 'Security Package' }));
+      el('div', { cls: 'wm' }, el('span', { cls: 'l1', text: 'Log' }), el('span', { cls: 'l2', text: 'Bok' })), el('div', { cls: 'sp', text: S.lang === 'en' ? 'Security Package' : 'بسته امنیتی' }));
   }
   function dcard(icon, title, sub) {
     var c = el('div', { cls: 'dc' });
@@ -1899,11 +1938,11 @@
       function save(obj, after) { api('/api/settings', obj).then(function (r) { flash(t('saved') + (r.restart ? ' — ' + t('webRestart') : '')); if (after) after(); }).catch(fail); }
       function sel(opts, val) { var x = el('select'); opts.forEach(function (o) { x.appendChild(el('option', { value: o[0], text: o[1], selected: String(val) === String(o[0]) ? 'selected' : null })); }); return x; }
       // general
-      var lang = sel([['fa', 'فارسی'], ['en', 'English'], ['both', 'فارسی / English']], s.Language || 'both');
-      var mode = sel([['Local', 'Local'], ['Collector', 'Collector (WEF)'], ['Remote', 'Remote']], s.CollectionMode);
+      var lang = sel(S.lang === 'en' ? [['fa', 'Persian'], ['en', 'English']] : [['fa', 'فارسی'], ['en', 'انگلیسی']], s.Language === 'en' ? 'en' : 'fa');
+      var mode = sel(S.lang === 'en' ? [['Local', 'Local'], ['Collector', 'Collector (WEF)'], ['Remote', 'Remote']] : [['Local', 'محلی'], ['Collector', 'جمع‌کننده (WEF)'], ['Remote', 'راه دور']], s.CollectionMode);
       var col = el('input', { type: 'text', value: s.CollectorFqdn }), thr = el('input', { type: 'number', value: s.AlertThrottleMinutes || 15, style: 'width:110px' }), ret = el('input', { type: 'number', value: s.ArchiveRetentionDays, style: 'width:110px' });
       var g = card(t('general')); g.appendChild(el('div', { cls: 'form' }, el('label', { text: t('language') }), lang, el('label', { text: t('collMode') }), mode, el('label', { text: t('collector') }), col, el('label', { text: t('throttleAll') }), thr, el('label', { text: t('retention') }), ret));
-      g.appendChild(el('div', { cls: 'acts', style: 'margin-top:12px' }, btn(t('save'), function () { save({ Language: lang.value, CollectionMode: mode.value, CollectorFqdn: col.value.trim(), AlertThrottleMinutes: +thr.value || 15, ArchiveRetentionDays: +ret.value || 180 }, function () { if (lang.value !== s.Language) location.reload(); }); }, 'pri')));
+      g.appendChild(el('div', { cls: 'acts', style: 'margin-top:12px' }, btn(t('save'), function () { save({ Language: lang.value, CollectionMode: mode.value, CollectorFqdn: col.value.trim(), AlertThrottleMinutes: +thr.value || 15, ArchiveRetentionDays: +ret.value || 180 }, function () { if (lang.value !== (s.Language === 'en' ? 'en' : 'fa')) location.reload(); }); }, 'pri')));
       v.appendChild(g);
       // management
       var m = s.Management || {};
@@ -4084,7 +4123,7 @@
           e.target.disabled = true;
           api('/api/me/2fa/email', { email: em.value.trim(), enable: !s.email }).then(function () { flash(t('saved')); load(); }).catch(function (er) { e.target.disabled = false; fail(er); });
         }, 'sm'));
-        if (s.on) emActs.appendChild(btn(t('acc2faDisable') + ' (' + t('acc2faTotp') + ')', function (e) { if (!window.confirm(t('acc2faDisable') + '؟')) return; api('/api/me/2fa/disable', { which: 'all' }).then(function () { flash(t('saved')); load(); }).catch(fail); }, 'pri danger sm'));
+        if (s.on) emActs.appendChild(btn(t('acc2faDisable') + ' (' + t('acc2faTotp') + ')', function (e) { if (!window.confirm(t('acc2faDisable') + (S.lang === 'en' ? '?' : '؟'))) return; api('/api/me/2fa/disable', { which: 'all' }).then(function () { flash(t('saved')); load(); }).catch(fail); }, 'pri danger sm'));
         body.appendChild(emActs);
       }).catch(function (e) { clear(body); fail(e); });
     }
@@ -4101,7 +4140,7 @@
       var rows = arr(d.users).map(function (u) {
         var rst = btn(t('accReset'), function () { var np = window.prompt(t('accNewPw')); if (!np) return; api('/api/users/password', { name: u.name, password: np }).then(function () { flash(t('saved')); }).catch(fail); }, 'sm');
         var tog = btn(u.disabled ? t('accEnable') : t('accDisable'), function () { api('/api/users/state', { name: u.name, disabled: !u.disabled }).then(function () { vAccounts(); }).catch(fail); }, 'sm');
-        var r2fa = u.twofa ? btn(t('acc2faReset'), function () { if (!window.confirm(t('acc2faReset') + ' ' + u.name + '؟')) return; api('/api/users/2fa/disable', { name: u.name }).then(function () { flash(t('saved')); vAccounts(); }).catch(fail); }, 'sm') : null;
+        var r2fa = u.twofa ? btn(t('acc2faReset'), function () { if (!window.confirm(t('acc2faReset') + ' ' + u.name + (S.lang === 'en' ? '?' : '؟'))) return; api('/api/users/2fa/disable', { name: u.name }).then(function () { flash(t('saved')); vAccounts(); }).catch(fail); }, 'sm') : null;
         var del = btn(t('accRemove'), function () { if (!window.confirm(t('accRemoveConfirm') + ' ' + u.name)) return; api('/api/users/remove', { name: u.name }).then(function () { vAccounts(); }).catch(fail); }, 'pri danger sm');
         var acts = [rst, ' ', tog, ' ']; if (r2fa) { acts.push(r2fa); acts.push(' '); } acts.push(del);
         return el('tr', null, el('td', { text: u.name }), el('td', { text: t(u.role === 'admin' ? 'accAdmin' : 'accViewer') }), el('td', { text: (u.disabled ? t('accDisabled') : t('accActive')) + (u.twofa ? ' · 2FA' : '') }), el('td', null, acts));
@@ -4319,12 +4358,12 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('drawer').hidden) closeDrawer(); });
     api('/api/meta').then(function (m) {
       if (m && m.authed === false) {
-        S.lang = m.lang || 'fa'; document.documentElement.lang = (S.lang === 'en') ? 'en' : 'fa'; document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl';
+        S.lang = m.lang || 'fa'; document.documentElement.lang = (S.lang === 'en') ? 'en' : 'fa'; document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl'; { var bs = $('brandSub'); if (bs) bs.textContent = S.lang === 'en' ? 'Security Package' : 'بسته امنیتی'; }
         try { applyTheme(document.documentElement.getAttribute('data-theme') || 'light'); } catch (e) { }
         renderAuthScreen(m); return;
       }
       S.meta = m; S.lang = m.lang || 'fa'; S.token = m.token; S.cats = arr(m.categories);
-      document.documentElement.lang = (S.lang === 'en') ? 'en' : 'fa'; document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl';
+      document.documentElement.lang = (S.lang === 'en') ? 'en' : 'fa'; document.documentElement.dir = S.lang === 'en' ? 'ltr' : 'rtl'; { var bs = $('brandSub'); if (bs) bs.textContent = S.lang === 'en' ? 'Security Package' : 'بسته امنیتی'; }
       var wu = String(m.user || '').replace(/^.*\\/, ''), wb = clear($('who'));
       var menu = el('div', { cls: 'wmenu', hidden: 'hidden' },
         el('div', { cls: 'wmh' }, el('span', { cls: 'av', text: (wu.charAt(0) || '?').toUpperCase() }), el('div', null, el('div', { cls: 'wn', text: wu || t('userLbl') }), el('div', { cls: 'wv', text: (m.user || '') + (m.host ? ' · ' + m.host : '') }))),
