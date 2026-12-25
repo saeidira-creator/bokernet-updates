@@ -46,38 +46,11 @@ function Use-LBModule {
 }
 
 # --- متنِ دوزبانه | bilingual text (same rules as the dashboard) -------------
-$script:FaLabels = [ordered]@{
-  'تعداد ورودِ ناموفق در بازه'='Failed logons in window'; 'تعداد عملیات مخرب در بازه'='Destructive operations in window'
-  'تعداد تلاش ناموفق در بازه'='Failed attempts in window'; 'مجموع ورود ناموفق در بازه'='Total failed logons in window'
-  'کاربرانِ امتحان‌شده'='Users tried'; 'بخشی از اسکریپت'='Script excerpt'; 'نمونه فایل‌ها'='Sample files'
-  'میانهٔ معمول'='Usual median'; 'مقدار فعلی'='Current value'; 'کاربر هدف'='Target user'; 'کل درخواست'='Total requests'
-  'بارِ بلاک'='Block count'; 'در بازه'='In window'; 'سیستم'='Host'; 'مبدأ'='Source'; 'کاربر'='User'; 'توسط'='By'
-  'کشور'='Country'; 'دستگاه'='Device'; 'مقدار'='Value'; 'دلیل'='Reason'; 'شیء'='Object'; 'شدت'='Severity'
-  'پیام'='Message'; 'سرور'='Server'; 'پاکسازی'='Cleanup'; 'متریک'='Metric'; 'نوع'='Type'; 'منبع'='Source'
-  'تلاش'='Attempts'; 'تا'='Until'; 'سرویس‌ها'='Services'; 'صفت'='Attribute'; 'عملیات'='Operation'; 'رویداد'='Event'
-  'نشانه‌ها'='Indicators'; 'سند'='Document'; 'چاپگر'='Printer'; 'مولفه‌ها'='Components'; 'گروه'='Group'; 'عضو'='Member'
-}
+# (label and phrase tables: LogBok.Lang.psm1)
 function Get-LBWebLang { param($Config) $l = [string]$Config.Language; if ($l -eq 'en') { 'en' } else { 'fa' } }
 # عنوان‌های قدیمیِ فقط‌فارسی (یافته‌های ذخیره‌شده پیش از دوزبانه شدن) | legacy Persian-only titles
-$script:FaTitles = @{ 'یک سرویس حیاتی متوقف/قطع شد' = 'A critical service stopped' }
-function Format-LBTxt {
-    param([string]$s, [string]$Lang)
-    if (-not $s) { return $s }
-    $parts = $s -split '\s\|\s', 2
-    if ($parts.Count -eq 2) { $s = if ($Lang -eq 'en') { $parts[1] } else { $parts[0] } }
-    elseif ($Lang -eq 'en' -and $script:FaTitles.ContainsKey($s.Trim())) { $s = $script:FaTitles[$s.Trim()] }
-    if ($Lang -eq 'en') { $s = [regex]::Replace($s, '\s*\([^()]*[\u0600-\u06FF][^()]*\)', '') }
-    return $s.Trim()
-}
-function Format-LBDetail {
-    param([string]$s, [string]$Lang)
-    if (-not $s -or $Lang -ne 'en') { return $s }
-    $s = [regex]::Replace($s, '[\u0600-\u06FF][\u0600-\u06FF\u200c\u064b-\u0670 ]*/([A-Za-z][A-Za-z ]*)\s*:', '$1:')
-    foreach ($k in $script:FaLabels.Keys) { $s = [regex]::Replace($s, '(?<![\u0600-\u06FF\u200c])' + [regex]::Escape($k) + '(?=\s*:)', $script:FaLabels[$k]) }
-    $s = [regex]::Replace($s, '[\u0600-\u06FF][^|\n]*?\s\|\s', '')
-    $s = [regex]::Replace($s, '\s*\([^()]*[\u0600-\u06FF][^()]*\)', '')
-    return $s
-}
+function Format-LBTxt { param([string]$s, [string]$Lang) if (-not $s) { return $s }; return ([string](ConvertTo-LBOneLang $s $Lang)).Trim() }
+function Format-LBDetail { param([string]$s, [string]$Lang) if (-not $s) { return $s }; return (ConvertTo-LBOneLang $s $Lang) }
 function Get-LBCatTitle { param([string]$Key, [string]$Lang) try { $c = @{ Language = $Lang }; return (Get-LBCategoryTitle -Category $Key -Config $c) } catch { return $Key } }
 
 # --- کمکی‌های HTTP | HTTP helpers --------------------------------------------
@@ -1018,7 +991,7 @@ function Invoke-LBWebApi {
     '/api/mail/test' {
         $to = @(Get-LBArr $body.to); if (-not $to.Count) { $to = @(Get-LBArr $cfg.Mail.To) }
         $okm = $false; $err = ''
-        try { $okm = [bool](Send-LogBokMail -Subject 'Test / آزمایش' -Body ("<p>LogBok test email from {0} — ایمیلِ آزمایشیِ لاگ‌بوک</p>" -f $env:COMPUTERNAME) -Html -To $to -Config $cfg) } catch { $err = $_.Exception.Message }
+        try { $okm = [bool](Send-LogBokMail -Subject 'ایمیل آزمایشی | Test email' -Body $(if ([string]$cfg.Language -eq 'en') { "<p>LogBok test email from $($env:COMPUTERNAME)</p>" } else { "<p dir='rtl'>ایمیل آزمایشی لاگ‌بوک از سرور $($env:COMPUTERNAME)</p>" }) -Html -To $to -Config $cfg) } catch { $err = $_.Exception.Message }
         if (-not $okm -and -not $err) { $err = [string](Get-LBLastMailError) }
         if (-not $okm -and $err) { $err = $err + ' — ' + (Get-LBMailHint -Err $err -Port ([int]$cfg.Mail.Port) -Lang $lang) }
         if (-not $okm -and -not $err) { $err = (Format-LBTxt -s 'ارسال نشد؛ لاگِ موتور را ببینید | not sent; see the engine log' -Lang $lang) }
@@ -1880,7 +1853,7 @@ function Invoke-LBWebApi {
                 if ($allowed -notcontains $p.Name -and $p.Name -notlike 'Jobs.*') { throw "setting not allowed: $($p.Name)" }
                 $v = $p.Value
                 if ($p.Name -eq 'CollectionMode' -and $v -notin 'Local','Collector','Remote') { throw 'invalid CollectionMode' }
-                if ($p.Name -eq 'Language' -and $v -notin 'fa','en','both') { throw 'invalid Language' }
+                if ($p.Name -eq 'Language' -and $v -notin 'fa','en') { throw 'invalid Language' }
                 if ($p.Name -eq 'Web.Listen' -and $v -notin 'local','lan') { throw 'invalid Web.Listen' }
                 if ($p.Name -eq 'Guard.GeoMode' -and $v -notin 'Off','AllowOnly','BlockListed') { throw 'invalid GeoMode' }
                 if ($v -is [System.Collections.IEnumerable] -and $v -isnot [string]) { $v = @(Get-LBArr $v) }
