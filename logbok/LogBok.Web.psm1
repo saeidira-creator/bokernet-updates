@@ -32,7 +32,7 @@ function Get-LBDisplayVersion {
 function Import-LBWebModules {
     foreach ($m in 'LogBok.Core','LogBok.Lang','LogBok.License','LogBok.Findings','LogBok.Alerts','LogBok.Targets','LogBok.Connect','LogBok.Archive','LogBok.Mitre','LogBok.Guard','LogBok.Jobs','LogBok.Risk','LogBok.AgentPkg','LogBok.AgentIn','LogBok.AgentDeploy','LogBok.Endpoint','LogBok.Archive','LogBok.Reports','LogBok.Backup','LogBok.Playbook','LogBok.Sessions','LogBok.WebAuth','LogBok.Publish','LogBok.Update','LogBok.Remote') {
         $p = Join-Path $script:Root "$m.psm1"
-        if (Test-Path $p) { try { Import-Module $p -DisableNameChecking -ErrorAction Stop -Global } catch { } }
+        if ($global:LogBokCode -or (Test-Path $p)) { try { Import-Module $p -DisableNameChecking -ErrorAction Stop -Global } catch { } }
     }
 }
 # Load a module only when its functions are missing, and always globally.
@@ -42,7 +42,7 @@ function Use-LBModule {
     param([string]$Name, [string]$Probe)
     if ($Probe -and (Get-Command $Probe -ErrorAction SilentlyContinue)) { return }
     $p = Join-Path $script:Root "$Name.psm1"
-    if (Test-Path $p) { try { Import-Module $p -DisableNameChecking -Global -ErrorAction Stop } catch { } }
+    if ($global:LogBokCode -or (Test-Path $p)) { try { Import-Module $p -DisableNameChecking -Global -ErrorAction Stop } catch { } }
 }
 
 # --- متنِ دوزبانه | bilingual text (same rules as the dashboard) -------------
@@ -1909,6 +1909,18 @@ function Invoke-LBWebApi {
             last=$(if ($_.LastRun) { $_.LastRun.ToString('yyyy-MM-dd HH:mm', $script:Inv) } else { '' }); next=$(if ($_.NextRun -and $_.NextRun.Year -gt 2000) { $_.NextRun.ToString('yyyy-MM-dd HH:mm', $script:Inv) } else { '' })
             code=$(if ($null -ne $_.LastCode) { ('0x{0:X}' -f [long]$_.LastCode) } else { '' }); healthy=(-not $_.LastCode -or $okCodes -contains [long]$_.LastCode); purpose=$(if ($lang -eq 'en') { [string]$_.En } else { [string]$_.Fa }) } }) }
     }
+    # ---------------- برنامه کامپایل‌شده | compiled program ----------------
+    '/api/engine' {
+        Use-LBModule 'LogBok.Engine' 'Get-LBEngineState'
+        if ($Method -eq 'POST') {
+            if ($null -ne $body.enabled) { [void](Set-LBSetting -Path 'Engine.Compiled' -Value ([bool]$body.enabled) -StateDir $sd); Write-LBWebAudit -User $User -Message ("compiled program turned {0}" -f $(if ($body.enabled) { 'ON' } else { 'OFF' })) }
+            [IO.File]::WriteAllText((Join-Path $script:Root (Join-Path 'state' 'engine-check.flag')), '1')
+            return @{ ok = $true }
+        }
+        $es = Get-LBEngineState $script:Root; $eon = $true; try { if ($cfg.Engine.Compiled -eq $false) { $eon = $false } } catch { }
+        return [ordered]@{ enabled = $eon; status = $es.status; computer = $(if ($es.computer) { $es.computer } else { $env:COMPUTERNAME }); av = $es.av; path = $es.path; hash = $es.hash; since = ($es.since -replace '^at ', ''); step = $es.step
+            jobs = @(Get-LBEngineJobs | ForEach-Object { $q = $es.jobs[$_]; [ordered]@{ name = $_; mode = $(if ($q) { $q.mode } else { 'script' }); back = [bool]($q -and $q.until) } }) }
+    }
     '/api/jobs/run' {
         $n = [string]$body.name
         $j = Get-LBJobStatus -Config $cfg -Role Engine | Where-Object { $_.Name -eq $n } | Select-Object -First 1
@@ -2293,7 +2305,7 @@ function Start-LBWebServer {
             $iss = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
             if ([Environment]::OSVersion.Platform -eq 'Win32NT') { try { $iss.ExecutionPolicy = [Microsoft.PowerShell.ExecutionPolicy]::Bypass } catch { } }
             $iss.Variables.Add((New-Object Management.Automation.Runspaces.SessionStateVariableEntry('LBWebShared', $shared, 'LogBok web shared cache')))
-            [void]$iss.ImportPSModule([string[]]@((Join-Path $script:Root 'LogBok.Core.psm1'), (Join-Path $script:Root 'LogBok.Web.psm1')))
+            if (-not ('LogBokHost' -as [type]) -or -not [LogBokHost]::Code) { [void]$iss.ImportPSModule([string[]]@((Join-Path $script:Root 'LogBok.Core.psm1'), (Join-Path $script:Root 'LogBok.Web.psm1'))) }
             $pool = [runspacefactory]::CreateRunspacePool(1, $Workers, $iss, $Host)
             $pool.Open()
         } catch { Write-Host ("worker pool unavailable, serving sequentially: {0}" -f $_.Exception.Message); $pool = $null }
@@ -2302,6 +2314,7 @@ function Start-LBWebServer {
     $worker = @'
 param($c, $t, $m)
 try {
+    if (-not $global:LogBokCode -and ('LogBokHost' -as [type]) -and [LogBokHost]::Code) { . ([scriptblock]::Create([LogBokHost]::Boot)); Import-Module 'LogBok.Core.psm1' -Global -DisableNameChecking; Import-Module 'LogBok.Web.psm1' -Global -DisableNameChecking }
     if ($m -and $env:LB_WEB_MOCKS -and -not $global:LBMocked) { . $env:LB_WEB_MOCKS; $global:LBMocked = $true }
     Initialize-LBWebWorker -Token $t -TestMode $m; Invoke-LBWebRequest -Ctx $c }
 catch { try { $c.Response.StatusCode = 500; $c.Response.Close() } catch { } }
@@ -2318,6 +2331,7 @@ catch { try { $c.Response.StatusCode = 500; $c.Response.Close() } catch { } }
                 $wu = [powershell]::Create(); $wu.RunspacePool = $pool
                 [void]$wu.AddScript({
                     param($t, $m, $doArchive)
+                    try { if (-not $global:LogBokCode -and ('LogBokHost' -as [type]) -and [LogBokHost]::Code) { . ([scriptblock]::Create([LogBokHost]::Boot)); Import-Module 'LogBok.Core.psm1' -Global -DisableNameChecking; Import-Module 'LogBok.Web.psm1' -Global -DisableNameChecking } } catch { }
                     try { Initialize-LBWebWorker -Token $t -TestMode $m } catch { }
                     try { [void](Initialize-LBWts) } catch { }
                     if ($doArchive) { try { $cfgW = Get-LogBokConfig; $dirW = Get-LBArchiveDir -Config $cfgW; foreach ($dd in 0, 1) { $fW = Join-Path $dirW ('events-' + (Get-Date).AddDays(-$dd).ToString('yyyy-MM-dd') + '.ndjson'); if (Test-Path $fW) { [void](Get-LBArchiveDayRecords -File $fW) } } } catch { } }
