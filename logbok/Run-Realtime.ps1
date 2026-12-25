@@ -28,9 +28,9 @@ if (-not $lic.Valid) {
         if ($since -and $since -gt (Get-Date).AddHours(-24)) { $mailIt = $false }
     }
     if ($mailIt -and (Test-LogBokThrottle -Key "license::$($lic.Reason)" -State $state -Config $cfg -Minutes 1440)) {
-        $msg = (Get-LogBokLicenseReasonText -License $lic -Lang 'both') +
-               "`r`n`r`nفعال‌سازی: C:\Scripts\LogBok\LogBok-Activate.ps1 (یا کنسول ← فعال‌سازی) | Activate: LogBok-Activate.ps1 or Console → Activation"
-        Send-LogBokMail -Subject "⚠ License problem / مشکل لایسنس" -Body $msg -Config $cfg | Out-Null
+        $lg = if ([string]$cfg.Language -eq 'en') { 'en' } else { 'fa' }
+        $msg = (Get-LogBokLicenseReasonText -License $lic -Lang $lg) + "`r`n`r`n" + $(if ($lg -eq 'en') { 'Activate: LogBok console, Activation page.' } else { 'فعال‌سازی: کنسول لاگ‌بوک، صفحه فعال‌سازی.' })
+        Send-LogBokMail -Subject 'مشکل لایسنس | License problem' -Body $msg -Config $cfg | Out-Null
         Set-LogBokThrottle -Key "license::$($lic.Reason)" -State $state
         Save-LogBokState -State $state -Config $cfg
     }
@@ -50,13 +50,13 @@ if (-not $lastRun -or $lastRun -lt (Get-Date).AddHours(-6)) { $lastRun = (Get-Da
 # کمی هم‌پوشانی برای از دست نرفتن رویداد
 $start = $lastRun.AddMinutes(-1)
 
-Write-LogBokLog -Message "اجرای بلادرنگ؛ بازه از $start" -Config $cfg
+Write-LogBokLog -Message "اجرای بلادرنگ؛ بازه از $start | realtime run; from $start" -Config $cfg
 
 try {
     # همیشه آرایه؛ با یک یافتهٔ تنها، += بعدی خطای op_Addition می‌داد | always an array: a single finding made later += fail (op_Addition)
     $findings = @(Invoke-LogBokDetectors -Config $cfg -Start $start)
 } catch {
-    Write-LogBokLog -Message "خطا در آشکارسازها: $($_.Exception.Message)" -Level ERROR -Config $cfg
+    Write-LogBokLog -Message "خطا در آشکارسازها | detectors failed: $($_.Exception.Message)" -Level ERROR -Config $cfg
     $findings = @()
 }
 
@@ -65,19 +65,19 @@ if ($cfg.Enabled.Behavior -ne $false) {
     try {
         Import-Module (Join-Path $root 'LogBok.Behavior.psm1') -Force
         $findings += @(Get-LogBokAnomalies -Config $cfg -Start $start)
-    } catch { Write-LogBokLog -Message "خطا در تحلیل رفتار: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    } catch { Write-LogBokLog -Message "خطا در تحلیل رفتار | behavior analysis failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # لاگ‌های فایلیِ سفارشی (افزوده از کنسول/وب) | custom text-file logs
 if (@($cfg.CustomSources | Where-Object { $_ -and [string]$_.Type -eq 'File' }).Count) {
     try { Import-Module (Join-Path $root 'LogBok.CustomSources.psm1') -Force -DisableNameChecking; $findings += @(Invoke-LBCustomFiles -Config $cfg) }
-    catch { Write-LogBokLog -Message "خطا در لاگ‌های فایلیِ سفارشی: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    catch { Write-LogBokLog -Message "خطا در لاگ‌های فایلیِ سفارشی | custom file logs failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # سلامت و امنیتِ سیستم‌های دارای ایجنت (هر مشکل روزی یک‌بار) | endpoint health & security findings
 if (Test-Path (Join-Path (Get-LBStateDir -Config $cfg) 'push')) {
     try { Import-Module (Join-Path $root 'LogBok.Reports.psm1') -Force -DisableNameChecking; $findings += @(Get-LBEndpointFindings -Config $cfg) }
-    catch { Write-LogBokLog -Message "خطا در سلامتِ سیستم‌ها: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    catch { Write-LogBokLog -Message "خطا در سلامتِ سیستم‌ها | endpoint health failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # امنیتِ ایمیل (Exchange) — فقط روی سروری که Exchange نصب دارد | Mail Security (runs only on an Exchange server)
@@ -88,7 +88,7 @@ if ($cfg.Enabled.MailSec -ne $false) {
             $ft = $start; if (-not [datetime]::TryParse([string]$x.Time, [ref]$ft)) { $ft = Get-Date }
             $findings += (New-Finding -Category $x.Category -Severity $x.Severity -Machine $x.Machine -Time $ft -Title $x.Title -Details $x.Details -Key $x.Key)
         }
-    } catch { Write-LogBokLog -Message "خطا در امنیتِ ایمیل: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    } catch { Write-LogBokLog -Message "خطا در امنیتِ ایمیل | mail security failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # به‌روزرسانیِ خودکارِ سرور از فیدِ سازنده (HTTPS یا اشتراک) — امضاشده، با پشتیبان و بازگشتِ خودکار
@@ -104,7 +104,7 @@ try {
             Set-LogBokThrottle -Key 'server-update' -State $state; Save-LogBokState -State $state -Config $cfg
         }
     }
-} catch { Write-LogBokLog -Message "خطا در به‌روزرسانیِ سرور: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "خطا در به‌روزرسانیِ سرور | server update failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # موتور همبستگی: ترکیبِ چند یافته در یک الگوی حمله | multi-stage correlation
 if ($cfg.Enabled.Correlation -ne $false) {
@@ -112,7 +112,7 @@ if ($cfg.Enabled.Correlation -ne $false) {
         Import-Module (Join-Path $root 'LogBok.Correlation.psm1') -Force
         $corr = @(Invoke-LBCorrelation -Findings $findings)
         if ($corr.Count) { $findings += $corr }
-    } catch { Write-LogBokLog -Message "خطا در همبستگی: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    } catch { Write-LogBokLog -Message "خطا در همبستگی | correlation failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # غنی‌سازیِ شهرت/جغرافیای IP روی یافته‌های حمله | threat-intel IP enrichment
@@ -121,7 +121,7 @@ if ($cfg.Intel -and $cfg.Intel.Enabled) {
         Import-Module (Join-Path $root 'LogBok.Intel.psm1') -Force
         $attackCats = 'BruteForce','SqlLogin','IISAttack','FtpAttack'
         $findings = @($findings | ForEach-Object { if ($_.Category -in $attackCats) { Add-LBIntel -Config $cfg -Finding $_ } else { $_ } })
-    } catch { Write-LogBokLog -Message "خطا در غنی‌سازیِ IP: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    } catch { Write-LogBokLog -Message "خطا در غنی‌سازیِ IP | IP enrichment failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # برچسبِ MITRE روی یافته‌ها | tag findings with MITRE techniques
@@ -132,19 +132,19 @@ if ($cfg.Enabled.Guard -ne $false -and -not ($cfg.Guard -and $cfg.Guard.ShareBlo
     try {
         Import-Module (Join-Path $root 'LogBok.Guard.psm1') -Force -DisableNameChecking
         $sharedN = Publish-LBGuardShared -InstallDir $root -Findings $findings -Config $cfg
-    } catch { Write-LogBokLog -Message "خطا در سپرِ مشترک: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    } catch { Write-LogBokLog -Message "خطا در سپرِ مشترک | shared guard failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # امتیازِ ریسکِ کاربر/سیستم (UEBA) | risk scoring
 if ($cfg.Enabled.Risk -ne $false) {
     try { Import-Module (Join-Path $root 'LogBok.Risk.psm1') -Force; Update-LBRisk -Config $cfg -Findings $findings | Out-Null }
-    catch { Write-LogBokLog -Message "خطا در امتیازِ ریسک: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    catch { Write-LogBokLog -Message "خطا در امتیازِ ریسک | risk score failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # میزِ رخداد: گروه‌بندیِ یافته‌ها در رخدادها | incident workbench
 if ($cfg.Enabled.Incidents -ne $false) {
     try { Update-LBIncidents -Config $cfg -Findings $findings | Out-Null }
-    catch { Write-LogBokLog -Message "خطا در میزِ رخداد: $($_.Exception.Message)" -Level WARN -Config $cfg }
+    catch { Write-LogBokLog -Message "خطا در میزِ رخداد | incident desk failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # انبارِ جست‌وجوپذیرِ لاگ | searchable log archive
@@ -152,8 +152,8 @@ if ($cfg.Enabled.Archive -ne $false) {
     try {
         Import-Module (Join-Path $root 'LogBok.Archive.psm1') -Force
         $n = Invoke-LBArchiveIngest -Config $cfg -Start $(if ($archStart) { $archStart } else { $start })
-        Write-LogBokLog -Message "انبارِ لاگ: $n رویداد افزوده شد" -Config $cfg
-    } catch { Write-LogBokLog -Message "خطا در انبارِ لاگ: $($_.Exception.Message)" -Level WARN -Config $cfg }
+        Write-LogBokLog -Message "انبار لاگ: $n رویداد افزوده شد | log archive: $n event(s) added" -Config $cfg
+    } catch { Write-LogBokLog -Message "خطا در انبارِ لاگ | log archive failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
 
 # تاریخچهٔ یافته‌ها با شناسه (برای باز کردنِ جزئیات در کنسولِ وب) | findings history
@@ -161,7 +161,7 @@ if ($cfg.Enabled.Archive -ne $false) {
 # only NEW findings are alerted: the scan window overlaps by a minute, so the same event is read twice (v2.1.26)
 $fresh = $findings
 try { Import-Module (Join-Path $root 'LogBok.Findings.psm1') -Force -DisableNameChecking; $fresh = @(Save-LBFindings -Config $cfg -Findings $findings -PassThru) }
-catch { Write-LogBokLog -Message "خطا در ذخیرهٔ تاریخچهٔ یافته‌ها: $($_.Exception.Message)" -Level WARN -Config $cfg }
+catch { Write-LogBokLog -Message "خطا در ذخیرهٔ تاریخچهٔ یافته‌ها | saving the finding history failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # ارسالِ هشدار طبقِ پروفایل‌های هشدار (گیرنده‌ها، شدت، دسته، سیستم، ساعتِ کاری)؛
 # بدونِ پروفایل: مثلِ قبل، موارد بحرانی به Mail.To | routed alerts per alert profile
@@ -170,8 +170,8 @@ $sent = 0
 try {
     Import-Module (Join-Path $root 'LogBok.Alerts.psm1') -Force -DisableNameChecking
     $sent = Send-LBRoutedAlerts -Config $cfg -Findings $fresh -State $state
-} catch { Write-LogBokLog -Message "خطا در ارسالِ هشدار: $($_.Exception.Message)" -Level WARN -Config $cfg }
+} catch { Write-LogBokLog -Message "خطا در ارسالِ هشدار | sending alerts failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 $state['LastRealtimeRun'] = (Get-Date).ToString('o', [Globalization.CultureInfo]::InvariantCulture)
 Save-LogBokState -State $state -Config $cfg
-Write-LogBokLog -Message "پایان اجرای بلادرنگ؛ یافته=$($findings.Count) بحرانی=$($critical.Count) ایمیل=$sent" -Config $cfg
+Write-LogBokLog -Message "پایان اجرای بلادرنگ؛ یافته=$($findings.Count) بحرانی=$($critical.Count) ایمیل=$sent | realtime run finished; findings=$($findings.Count) critical=$($critical.Count) mails=$sent" -Config $cfg
