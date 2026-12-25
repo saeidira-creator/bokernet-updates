@@ -73,6 +73,16 @@ function Set-Done { param([string]$Name) Set-Content -Path (Join-Path $stateDir 
 
 $repaired = @()
 
+# 0) server: which jobs run with the compiled program. This watchdog itself always stays a script, so it can repair the rest.
+if ($fullEngine) {
+    try {
+        Import-Module (Join-Path $root 'LogBok.Jobs.psm1') -Force -DisableNameChecking
+        Import-Module (Join-Path $root 'LogBok.Engine.psm1') -Force -DisableNameChecking
+        $ec = @(Update-LBEngine -InstallDir $root -Config $cfg)
+        if ($ec.Count) { Write-LogBokLog -Message ("روش اجرای کارها تغییر کرد: {0} | the way jobs are started changed: {0}" -f ($ec -join ', ')) -Config $cfg }
+    } catch { try { Write-LogBokLog -Message ("برنامه کامپایل‌شده بررسی نشد | compiled program step failed: " + $_.Exception.Message) -Level WARN -Config $cfg } catch { } }
+}
+
 # 1) reconcile jobs with config
 try {
     Import-Module (Join-Path $root 'LogBok.Jobs.psm1') -Force -DisableNameChecking
@@ -163,7 +173,8 @@ try {
         if (-not $tk -or $tk.State -ne 'Running') { continue }
         $ti = Get-ScheduledTaskInfo -TaskName "LogBok-$jn" -TaskPath '\LogBok\' -ErrorAction SilentlyContinue
         if (-not $ti -or -not $ti.LastRunTime -or $ti.LastRunTime.Year -lt 2000) { continue }
-        $newest = @($codeMap[$jn] | ForEach-Object { $p = Join-Path $root $_; if (Test-Path $p) { (Get-Item $p).LastWriteTime } }) | Sort-Object -Descending | Select-Object -First 1
+        $tax = ''; try { $tax = [string]@($tk.Actions)[0].Execute } catch { }
+        $newest = @($(if ($tax -like '*LogBok.exe*') { @('LogBok.exe') } else { $codeMap[$jn] }) | ForEach-Object { $p = Join-Path $root $_; if (Test-Path $p) { (Get-Item $p).LastWriteTime } }) | Sort-Object -Descending | Select-Object -First 1
         if ($newest -and $newest -gt $ti.LastRunTime) {
             Stop-ScheduledTask -TaskName "LogBok-$jn" -TaskPath '\LogBok\' -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
@@ -189,7 +200,14 @@ try {
             Start-Sleep -Seconds 5
             if (& $probe $chk.Url) { continue }
             Stop-ScheduledTask -TaskName ('LogBok-' + $chk.Job) -TaskPath '\LogBok\' -ErrorAction SilentlyContinue
-            try { foreach ($pp in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object { [string]$_.CommandLine -like ('*' + $chk.Script + '*') -and $_.ProcessId -ne $PID })) { Stop-Process -Id $pp.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
+            # it did not answer while running with the compiled program: back to the script for 24 hours
+            try {
+                if ((Get-Command Set-LBEngineFallback -ErrorAction SilentlyContinue) -and (Set-LBEngineFallback -InstallDir $root -Job $chk.Job -Why 'no answer')) {
+                    $jb = Get-LBJobCatalog $cfg | Where-Object { $_.Name -eq $chk.Job } | Select-Object -First 1; $jc = Get-LBJobCommand -Job $jb -InstallDir $root
+                    [void](Set-ScheduledTask -TaskName $jb.Task -TaskPath '\LogBok\' -Action (New-ScheduledTaskAction -Execute $jc.Exe -Argument $jc.Arg -WorkingDirectory $root) -ErrorAction Stop)
+                }
+            } catch { }
+            try { foreach ($pp in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='LogBok.exe'" -ErrorAction Stop | Where-Object { [string]$_.CommandLine -like ('*' + $chk.Script + '*') -and $_.ProcessId -ne $PID })) { Stop-Process -Id $pp.ProcessId -Force -ErrorAction SilentlyContinue } } catch { }
             Start-Sleep -Seconds 2
             Start-ScheduledTask -TaskName ('LogBok-' + $chk.Job) -TaskPath '\LogBok\' -ErrorAction SilentlyContinue
             try { Write-LogBokLog -Message ("جابِ {0} پاسخ نمی‌داد و دوباره راه‌اندازی شد | job {0} was not answering and was restarted" -f $chk.Job) -Level WARN -Config $cfg } catch { }
