@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const view = $('#view');
 let ME = null;
-const WEB_VERSION = '0.1.0'; // must match src/BokerNetPreview.csproj <Version>
+const WEB_VERSION = '0.4.0'; // must match src/BokerNetPreview.csproj <Version>
 
 // ------------------------------------------------------------------ icons
 const ICONS = {
@@ -37,6 +37,10 @@ const ICONS = {
   layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
   copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  wallet: '<path d="M3 7h15a3 3 0 0 1 3 3v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l12-4v4"/><circle cx="16.5" cy="14" r="1.3"/>',
+  bank: '<path d="M3 10l9-6 9 6z"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>',
+  cheque: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h12M6 14h5M15 14h3"/>',
+  print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><path d="M7 14h10v7H7z"/>',
 };
 function ico(name) { return `<span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg></span>`; }
 function fillIcons(root = document) { $$('[data-ico]', root).forEach(e => { e.outerHTML = ico(e.dataset.ico); }); }
@@ -218,13 +222,16 @@ const NAV = [
   ['#/reports', 'گزارش‌ها', 'chart', ['reports']],
   ['', 'مشتری'],
   ['#/customers', 'مشتری‌ها', 'users', ['customers']],
+  ['#/accounts', 'حساب اشخاص', 'wallet', ['accounts']],
+  ['#/cheques', 'چک‌ها', 'cheque', ['cheques']],
+  ['#/money', 'صندوق و بانک', 'bank', ['cash']],
   ['#/crm', 'پیگیری‌ها (CRM)', 'phone', ['crm']],
   ['', 'مدیریت', 'admin'],
   ['#/users', 'کاربران و دسترسی‌ها', 'shield', ['admin']],
   ['#/settings', 'تنظیمات و به‌روزرسانی', 'settings', ['admin']],
   ['#/holoo', 'ساختار هلو (فقط خواندن)', 'layers', ['admin']],
 ];
-const NAV_CUSTOMER = [['', 'حساب من'], ['#/', 'خلاصه حساب', 'home', null], ['#/my/docs', 'فاکتورهای من', 'doc', null]];
+const NAV_CUSTOMER = [['', 'حساب من'], ['#/', 'خلاصه حساب', 'home', null], ['#/my/docs', 'فاکتورهای من', 'doc', null], ['#/my/account', 'گردش حساب من', 'wallet', null], ['#/my/cheques', 'چک‌های من', 'cheque', null]];
 const ROLE_NAMES = { admin: 'مدیر سیستم', staff: 'کارمند', customer: 'مشتری' };
 
 async function boot() {
@@ -312,17 +319,24 @@ $('#btnPass').onclick = () => {
 function route() {
   if (!ME) return;
   const h = location.hash || '#/';
-  $$('#nav a').forEach(a => { const href = a.getAttribute('href'); a.classList.toggle('on', href === h || (href !== '#/' && h.startsWith(href + '/')) || (href === '#/customers' && h.startsWith('#/customer/'))); });
+  $$('#nav a').forEach(a => { const href = a.getAttribute('href'); a.classList.toggle('on', href === h || (href !== '#/' && h.startsWith(href + '/')) || (href === '#/customers' && h.startsWith('#/customer/')) || (href === '#/accounts' && h.startsWith('#/ledger/'))); });
   window.scrollTo(0, 0);
   let m;
   const go = (f, ...a) => Promise.resolve(f(...a)).catch(failView);
   if (isCustomer()) {
     if ((m = h.match(/^#\/my\/doc\/([^/]+)$/))) return go(pageMyDoc, decodeURIComponent(m[1]));
     if (h.startsWith('#/my/docs')) return go(pageMyDocs);
+    if (h.startsWith('#/my/account')) return go(pageLedger, null);
+    if (h.startsWith('#/my/cheques')) return go(pageMyCheques);
     return go(pageMySummary);
   }
   if ((m = h.match(/^#\/doc\/([FRKP])\/([^/]+)$/))) return go(pageDoc, m[1], decodeURIComponent(m[2]));
   if ((m = h.match(/^#\/customer\/([^/]+)$/))) return go(pageCustomer, decodeURIComponent(m[1]));
+  if ((m = h.match(/^#\/ledger\/([^/]+)$/))) return go(pageLedger, decodeURIComponent(m[1]));
+  if (h.startsWith('#/accounts')) return go(pageAccounts);
+  if (h.startsWith('#/cheques')) return go(pageCheques);
+  if ((m = h.match(/^#\/money\/([^/]+)$/))) return go(pageMoneyAccount, decodeURIComponent(m[1]));
+  if (h.startsWith('#/money')) return go(pageMoney);
   if (h.startsWith('#/docs')) return go(pageDocs);
   if (h.startsWith('#/customers')) return go(pageCustomers);
   if (h.startsWith('#/crm')) return go(pageCrm);
@@ -389,6 +403,14 @@ async function pageDash() {
         : emptyBox(can('targets.edit') ? 'برای این ماه تارگت تعریف نشده است. از بخش «تارگت فروش» تعریف کنید.' : 'برای این ماه تارگت تعریف نشده است.', 'target')}
       </div>
     </div>
+    ${d.cheques ? (d.cheques.error ? `<div class="card small err">${ico('alert')} چک‌ها خوانده نشد: ${esc(d.cheques.error)}</div>` : `<div class="card"><div class="card-head"><h2>${ico('cheque')} چک‌ها</h2><a class="small" href="#/cheques">همه چک‌ها</a></div>
+      <div class="stats pv-in">
+        ${stat('clock', 'blue', moneyShort(d.cheques.week.amount), 'چک دریافتی سررسید ۷ روز آینده', fa(d.cheques.week.count) + ' چک')}
+        ${stat('alert', d.cheques.late.count ? 'err' : 'ok', moneyShort(d.cheques.late.amount), 'دریافتی سررسید گذشته و وصول‌نشده', fa(d.cheques.late.count) + ' چک')}
+        ${stat('x', d.cheques.bounced.count ? 'err' : 'ok', moneyShort(d.cheques.bounced.amount), 'چک‌های برگشتی امسال', fa(d.cheques.bounced.count) + ' چک')}
+        ${stat('wallet', 'gold', moneyShort(d.cheques.payWeek.amount), 'چک پرداختی سررسید ۷ روز آینده', fa(d.cheques.payWeek.count) + ' چک')}
+      </div>
+      ${d.cheques.list.length ? chqTable(d.cheques.list, { kind: true, short: true }) : emptyBox('در ۷ روز آینده چکی سررسید نمی‌شود', 'check')}</div>`) : ''}
     <div class="pv-grid">
       <div class="card"><div class="card-head"><h2>بیشترین خرید این ماه</h2></div>
         ${d.top.length ? `<table class="nosort"><tbody>${d.top.map((r, i) => `<tr><td class="num muted">${fa(i + 1)}</td><td>${custLink(r.key, r.name)}</td><td class="num">${money(r.amount)}</td><td class="small muted">${fa(r.count)} فاکتور</td></tr>`).join('')}</tbody></table>` : emptyBox('هنوز فروشی در این ماه نیست')}</div>
@@ -396,6 +418,7 @@ async function pageDash() {
         ${d.due.length ? actList(d.due, true) : emptyBox('پیگیری عقب‌افتاده‌ای ندارید', 'check')}</div>
     </div>`;
   $('#rf').onclick = pageDash;
+  bindChq();
   bindActList(pageDash);
 }
 
@@ -504,6 +527,14 @@ async function pageCustomer(code) {
       ${stat('doc', 'blue', moneyShort(avg), 'میانگین هر فاکتور')}
       ${stat('clock', daysSince !== null && daysSince > 60 ? 'err' : 'blue', c.last ? fdt(c.last, 'd') : '—', 'آخرین خرید', daysSince !== null ? fa(daysSince) + ' روز پیش' : '')}
     </div>
+    ${r.account ? (r.account.error ? `<div class="card small err">${ico('alert')} حساب این شخص خوانده نشد: ${esc(r.account.error)}</div>` : `<div class="card pv-accline"><span class="pv-ai">${ico('wallet')}</span>
+      <div class="grow"><div class="small muted">مانده حساب در هلو</div><b class="${balCls(r.account.balance)}">${balText(r.account.balance)}</b>
+      ${r.account.credit > 0 ? `<span class="small muted"> · سقف اعتبار ${money(r.account.credit)}${r.account.balance > r.account.credit ? ' <span class="badge b-err">بیش از اعتبار</span>' : ''}</span>` : ''}</div>
+      <a href="#/ledger/${encodeURIComponent(c.code)}"><button class="sec sm">${ico('doc')}گردش حساب</button></a></div>`) : ''}
+    ${r.cheques ? `<div class="card"><div class="card-head"><h2>${ico('cheque')} چک‌های این شخص</h2><span class="small muted">${fa(r.cheques.count)} چک در هلو</span></div>
+      <div class="pv-sum"><span>چک‌های دریافتی وصول‌نشده (نزد صندوق و در جریان وصول): <b>${money(r.cheques.openAmount)}</b> ریال · ${fa(r.cheques.openCount)} چک</span>
+        <span class="${r.cheques.bouncedCount ? 'err' : ''}">برگشتی: <b>${money(r.cheques.bouncedAmount)}</b> ریال · ${fa(r.cheques.bouncedCount)} چک</span></div>
+      ${r.cheques.list.length ? chqTable(r.cheques.list, { kind: true }) : emptyBox('چکی ثبت نشده است', 'cheque')}</div>` : ''}
     <div class="pv-grid">
       <div class="card"><div class="card-head"><h2>خرید ماه به ماه</h2></div>${barChart(months)}</div>
       <div class="card"><div class="card-head"><h2>${ico('edit')} اطلاعات تکمیلی</h2><span class="small muted">فقط در همین برنامه</span></div>
@@ -525,7 +556,261 @@ async function pageCustomer(code) {
   $$('tr.click[data-k]').forEach(tr => tr.onclick = () => { if (can('sales')) location.hash = '#/doc/F/' + encodeURIComponent(tr.dataset.k); });
   if ($('#ciS')) $('#ciS').onclick = async () => { try { await api(`/api/customer/${encodeURIComponent(c.code)}/info`, { body: { tags: $('#ciT').value, phone: $('#ciP').value, note: $('#ciN').value } }); toast('ذخیره شد'); } catch (e) { toast(e.message, 5000); } };
   if ($('#addAct')) $('#addAct').onclick = () => actForm({ code: c.code, name: c.name }, () => pageCustomer(code));
+  bindChq();
   bindActList(() => pageCustomer(code));
+}
+
+// ------------------------------------------------------------------ accounts of persons (حساب اشخاص): balances and statements from Holoo's accounting documents
+function balText(v) { const a = Math.abs(v || 0); return a < 0.5 ? 'بی‌حساب (صفر)' : money(a) + (v > 0 ? ' بدهکار' : ' بستانکار'); }
+function balCls(v) { return Math.abs(v || 0) < 0.5 ? '' : v > 0 ? 'pv-deb' : 'pv-cred'; }
+async function pageAccounts() {
+  const f = uiGet('f', 'debtors');
+  view.innerHTML = pageHead('حساب اشخاص', 'مانده و گردش حساب هر شخص، مستقیم از اسناد حسابداری هلو (فقط خواندن). «بدهکار» یعنی شخص به شرکت بدهکار است.') + `
+    <div class="stats" id="astats"></div>
+    <div class="card">
+      <div class="card-head">
+        <div class="seg" id="aseg"><button data-f="debtors">بدهکاران</button><button data-f="creditors">بستانکاران</button><button data-f="over">بیش از سقف اعتبار</button><button data-f="all">همه</button></div>
+        <div class="search">${ico('search')}<input id="aq" placeholder="جستجو: نام، کد، تلفن"></div>
+        <button class="ghost sm" id="arf">${ico('refresh')}تازه کردن</button>
+        <button class="ghost sm" id="acsv">${ico('download')}خروجی اکسل</button>
+      </div>
+      <div class="table-wrap" id="alist"></div>
+    </div>`;
+  let data = null, t = 0;
+  $('#aq').value = uiGet('q', '');
+  $$('#aseg button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
+  const load = async fresh => {
+    $('#alist').innerHTML = `<div class="empty">${ico('clock')}در حال حساب کردن مانده‌ها از اسناد هلو…</div>`;
+    try {
+      data = await api(`/api/accounts?f=${uiGet('f', 'debtors')}&q=${encodeURIComponent($('#aq').value.trim())}${fresh ? '&fresh=1' : ''}`);
+      $('#astats').innerHTML = stat('wallet', 'err', moneyShort(data.debt), 'جمع طلب از بدهکاران', fa(data.debtors) + ' شخص') + stat('wallet', 'ok', moneyShort(data.cred), 'جمع بستانکاران', fa(data.creditors) + ' شخص');
+      $('#alist').innerHTML = data.rows.length ? `<table><thead><tr><th>کد</th><th>نام</th><th>تلفن</th><th>بدهکار</th><th>بستانکار</th><th>مانده (ریال)</th><th>سقف اعتبار</th><th>آخرین گردش</th><th>آخرین خرید</th></tr></thead><tbody>
+        ${data.rows.map(x => `<tr class="click" data-c="${esc(x.code)}"><td class="num"><span class="ltr">${esc(x.codeC)}</span></td><td class="strong">${esc(x.name)}</td><td class="small"><span class="ltr">${esc(x.mobile || x.phone)}</span></td>
+          <td class="num">${money(x.bed)}</td><td class="num">${money(x.bes)}</td><td class="num strong ${balCls(x.balance)}">${balText(x.balance)}</td>
+          <td class="num small">${x.credit > 0 ? money(x.credit) + (x.balance > x.credit ? ' <span class="badge b-err">بیش از اعتبار</span>' : '') : '—'}</td>
+          <td class="num small">${x.last ? fdt(x.last, 'd') : '—'}</td><td class="num small">${x.lastBuy ? fdt(x.lastBuy, 'd') : '—'}</td></tr>`).join('')}</tbody></table>`
+        : emptyBox('موردی نیست', 'wallet');
+      $$('#alist tr.click').forEach(tr => tr.onclick = () => location.hash = '#/ledger/' + encodeURIComponent(tr.dataset.c));
+    } catch (e) { $('#alist').innerHTML = emptyBox(e.message, 'alert'); }
+  };
+  $$('#aseg button').forEach(b => b.onclick = () => { uiSet('f', b.dataset.f); $$('#aseg button').forEach(x => x.classList.toggle('on', x === b)); load(); });
+  $('#aq').oninput = () => { uiSet('q', $('#aq').value); clearTimeout(t); t = setTimeout(() => load(), 300); };
+  $('#arf').onclick = () => load(true);
+  $('#acsv').onclick = () => { if (!data) return; downloadCsv('accounts', [['کد', 'نام', 'تلفن', 'بدهکار', 'بستانکار', 'مانده', 'تشخیص', 'سقف اعتبار', 'آخرین گردش']].concat(data.rows.map(x => [x.codeC, x.name, x.mobile || x.phone, Math.round(x.bed), Math.round(x.bes), Math.round(Math.abs(x.balance)), x.balance > 0.5 ? 'بدهکار' : x.balance < -0.5 ? 'بستانکار' : '-', Math.round(x.credit || 0), x.last ? fdt(x.last, 'd') : '']))); };
+  load();
+}
+/** statement of one person (code) or of the signed-in customer (code = null) */
+async function pageLedger(code) {
+  const mine = code === null;
+  view.innerHTML = pageHead(mine ? 'گردش حساب من' : 'گردش حساب', '<span id="lsub"></span>', `${mine ? '' : `<button class="sec" onclick="history.back()">${ico('arrow')}بازگشت</button>`}<button class="sec" id="lpr">${ico('print')}چاپ</button><button class="ghost" id="lcsv">${ico('download')}خروجی اکسل</button>`) + `
+    <div class="card noprint"><div class="card-head">${periodPicker('lp', mine ? '30' : 'year')}</div></div>
+    <div class="stats" id="lstats"></div>
+    <div id="lview"></div>
+    <div class="card"><div class="table-wrap" id="llist"></div></div>`;
+  let data = null;
+  const load = async p => {
+    $('#llist').innerHTML = `<div class="empty">${ico('clock')}در حال خواندن اسناد حسابداری هلو…</div>`;
+    try {
+      data = await api(mine ? `/api/my/account?from=${p[0]}&to=${p[1]}` : `/api/accounts/${encodeURIComponent(code)}?from=${p[0]}&to=${p[1]}`);
+      const sb = data.rows.reduce((s, r) => s + r.bed, 0), ss = data.rows.reduce((s, r) => s + r.bes, 0), close = data.opening + sb - ss;
+      if (!mine) $('#lsub').innerHTML = `${custLink(data.customer.code, data.customer.name)} · کد ${esc(data.customer.codeC)} · ${periodText(data.from, data.to)}`;
+      else $('#lsub').textContent = periodText(data.from, data.to);
+      $('#lstats').innerHTML = stat('clock', 'blue', balText(data.opening), 'مانده از قبل') + stat('doc', 'err', money(sb), 'جمع بدهکار این بازه') + stat('doc', 'ok', money(ss), 'جمع بستانکار این بازه') + stat('wallet', 'gold', balText(close), 'مانده پایان بازه');
+      $('#lview').innerHTML = !mine && data.holooView && data.holooView.length ? `<div class="card small noprint">${ico('shield')} برای مقایسه، مانده طبق گزارش خود هلو: ${data.holooView.map(v => `${esc(v.name)}: ${money(v.value)}`).join(' · ')}</div>` : '';
+      $('#llist').innerHTML = `<table class="nosort"><thead><tr><th>تاریخ</th><th>شماره سند</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th><th>مانده</th></tr></thead><tbody>
+        <tr class="pv-open"><td colspan="3">مانده از قبل</td><td></td><td></td><td class="num strong ${balCls(data.opening)}">${balText(data.opening)}</td></tr>
+        ${data.rows.map(r => `<tr><td class="num small">${fdt(r.date, 'd')}</td><td class="num">${fa(r.no)}</td><td>${esc(r.text)}</td><td class="num">${r.bed ? money(r.bed) : ''}</td><td class="num">${r.bes ? money(r.bes) : ''}</td><td class="num ${balCls(r.balance)}">${balText(r.balance)}</td></tr>`).join('')}
+        <tr class="pv-open"><td colspan="3">جمع و مانده پایان بازه</td><td class="num strong">${money(sb)}</td><td class="num strong">${money(ss)}</td><td class="num strong ${balCls(close)}">${balText(close)}</td></tr>
+        </tbody></table>${data.rows.length ? '' : emptyBox('در این بازه گردشی نیست', 'wallet')}`;
+    } catch (e) { $('#llist').innerHTML = emptyBox(e.message, 'alert'); }
+  };
+  bindPeriod('lp', load);
+  $('#lpr').onclick = () => window.print();
+  $('#lcsv').onclick = () => { if (!data) return; downloadCsv('ledger-' + (mine ? 'me' : data.customer.codeC), [['تاریخ', 'شماره سند', 'شرح', 'بدهکار', 'بستانکار', 'مانده', 'تشخیص'], ['', '', 'مانده از قبل', '', '', Math.round(Math.abs(data.opening)), data.opening > 0.5 ? 'بد' : data.opening < -0.5 ? 'بس' : '']].concat(data.rows.map(r => [fdt(r.date, 'd'), r.no, r.text, Math.round(r.bed), Math.round(r.bes), Math.round(Math.abs(r.balance)), r.balance > 0.5 ? 'بد' : r.balance < -0.5 ? 'بس' : '']))); };
+  load(readPeriod('lp') || periodOf(mine ? '30' : 'year'));
+}
+
+// ------------------------------------------------------------------ cheques (چک‌ها): read-only from Holoo's cheque table; status = Holoo's own flags
+// meaning of Holoo's history codes, read from Holoo's own data (latest code of each cheque vs its flags); unknown codes are shown as they are
+const CHQ_EVENT = { D: 'نزد صندوق', J: 'در جریان وصول', R: 'برگشت از جریان وصول به صندوق', S: 'برگشت چک خرجی به صندوق', B: 'برگشت', P: 'صدور چک پرداختی', O: 'برگشت چک پرداختی' };
+function chqEvent(e, received) { return e.state === 'V' ? (!received ? 'پاس شد' : e.code ? 'خرج شد' : 'وصول شد') : CHQ_EVENT[e.state] || ''; }
+const CHQ_BADGE = { hand: 'b-warn', collect: 'b-warn', cashed: 'b-ok', passed: 'b-ok', spent: '', bounced: 'b-err', void: '', pending: 'b-warn', wait: 'b-warn' };
+function chqBadge(st, text) { return `<span class="badge ${CHQ_BADGE[st] || ''}">${esc(text)}</span>`; }
+function dayDiff(s) { if (!s) return null; const d = new Date(s), t = new Date(); d.setHours(0, 0, 0, 0); t.setHours(0, 0, 0, 0); return Math.round((d - t) / 864e5); }
+function dueText(s, done) {
+  const n = dayDiff(s); if (n === null) return '';
+  if (done) return '';
+  if (n === 0) return '<span class="badge b-warn">امروز</span>';
+  return n > 0 ? `<span class="small muted">${fa(n)} روز مانده</span>` : `<span class="small err">${fa(-n)} روز گذشته</span>`;
+}
+function chqDone(x) { return !['hand', 'collect', 'pending'].includes(x.status); }
+function chqTable(rows, o = {}) {
+  return `<div class="table-wrap"><table><thead><tr><th>سررسید</th>${o.kind ? '<th>نوع</th>' : ''}<th>شماره چک</th><th>بانک</th>${o.party === false ? '' : '<th>طرف حساب</th>'}${o.short ? '' : '<th>صاحب چک</th>'}<th>مبلغ (ریال)</th><th>وضعیت</th><th></th></tr></thead><tbody>
+    ${rows.map(x => `<tr class="click" data-chq="${x.id}"><td class="num">${x.due ? fdt(x.due, 'd') : '—'}</td>${o.kind ? `<td class="small">${x.received ? 'دریافتی' : 'پرداختی'}</td>` : ''}
+      <td class="num"><span class="ltr">${esc(x.no)}</span></td><td class="small">${esc(x.bank)}${x.branch ? ' · ' + esc(x.branch) : ''}</td>
+      ${o.party === false ? '' : `<td>${custLink(x.partyCode, x.partyName)}</td>`}${o.short ? '' : `<td class="small">${esc(x.owner)}</td>`}
+      <td class="num strong">${money(x.amount)}</td><td>${chqBadge(x.status, x.statusText)}</td><td>${dueText(x.due, chqDone(x))}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function bindChq(root = document) { $$('tr[data-chq]', root).forEach(tr => tr.onclick = e => { if (e.target.closest('a')) return; chqModal(+tr.dataset.chq); }); }
+async function chqModal(id) {
+  try {
+    const r = await api('/api/cheque/' + id), x = r.cheque;
+    modal(`<h2>${ico('cheque')} چک ${x.received ? 'دریافتی' : 'پرداختی'} <span class="ltr">${esc(x.no)}</span></h2>
+      <div class="pv-kv">
+        <span>مبلغ</span><b>${money(x.amount)} ریال</b>
+        <span>وضعیت در هلو</span><b>${chqBadge(x.status, x.statusText)} ${dueText(x.due, chqDone(x))}</b>
+        <span>سررسید</span><b>${x.due ? fdt(x.due, 'd') : '—'}</b>
+        <span>تاریخ ${x.received ? 'دریافت' : 'پرداخت'}</span><b>${x.date ? fdt(x.date, 'd') : '—'}</b>
+        <span>بانک و شعبه</span><b>${esc(x.bank || '—')}${x.branch ? ' · ' + esc(x.branch) : ''}</b>
+        ${x.account ? `<span>شماره حساب</span><b><span class="ltr">${esc(x.account)}</span></b>` : ''}
+        ${x.sayad ? `<span>شماره صیادی</span><b><span class="ltr">${esc(x.sayad)}</span></b>` : ''}
+        ${x.owner ? `<span>صاحب چک</span><b>${esc(x.owner)}${x.ownerTel ? ' · <span class="ltr">' + esc(x.ownerTel) + '</span>' : ''}</b>` : ''}
+        ${x.fromCode ? `<span>${x.received ? 'دریافت از' : 'طرف حساب'}</span><b>${custLink(x.fromCode, x.fromName)}</b>` : ''}
+        ${x.toCode ? `<span>${x.received ? 'خرج شده به' : 'پرداخت به'}</span><b>${custLink(x.toCode, x.toName)}</b>` : ''}
+        ${x.cash ? `<span>صندوق</span><b>${esc(x.cash)}</b>` : ''}
+        ${x.collectAt ? `<span>تاریخ در جریان وصول</span><b>${fdt(x.collectAt, 'd')}</b>` : ''}
+        ${x.bouncedAt ? `<span>تاریخ برگشت</span><b>${fdt(x.bouncedAt, 'd')}</b>` : ''}
+        ${x.sanadNo ? `<span>شماره سند حسابداری</span><b>${fa(x.sanadNo)}</b>` : ''}
+        ${x.comment ? `<span>توضیحات</span><b>${esc(x.comment)}</b>` : ''}
+        <span>علامت‌های روشن در هلو</span><b class="small">${x.flags.length ? x.flags.map(esc).join('، ') : 'هیچ (نزد صندوق)'}</b>
+      </div>
+      <h3 style="margin:14px 0 6px">سابقه چک در هلو</h3>
+      ${r.events.length ? `<div class="table-wrap"><table class="nosort"><thead><tr><th>تاریخ</th><th>رویداد در هلو</th><th>حساب / شخص</th><th>صندوق</th><th>سند</th></tr></thead><tbody>
+        ${r.events.map(e => `<tr><td class="num small">${e.date ? fdt(e.date, 'd') : ''}</td><td><code class="ltr">${esc(e.state)}</code>${' ' + chqEvent(e, x.received)}</td><td class="small">${esc(e.account || e.code)}</td><td class="small">${esc(e.cash)}</td><td class="num">${e.sanadNo ? fa(e.sanadNo) : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="small muted">برای این چک سابقه‌ای در هلو ثبت نشده است.</p>'}
+      <div class="modal-actions"><button class="sec" onclick="closeModal()">بستن</button></div>`, true);
+    $$('#modalBox a').forEach(a => a.addEventListener('click', () => closeModal()));
+  } catch (e) { toast(e.message, 5000); }
+}
+const CHQ_DUE = [['all', 'همه سررسیدها'], ['overdue', 'سررسید گذشته'], ['today', 'امروز'], ['week', '۷ روز آینده'], ['next30', '۳۰ روز آینده'], ['month', 'این ماه'], ['custom', 'بازه دلخواه']];
+async function pageCheques() {
+  const st0 = uiGet('st', 'open'), kind0 = uiGet('kind', 'r'), due0 = uiGet('due', 'all'), cf = uiGet('cf', ''), ct = uiGet('ct', '');
+  view.innerHTML = pageHead('چک‌ها', 'چک‌های دریافتی و پرداختی، مستقیم از هلو (فقط خواندن). وضعیت هر چک همان علامتی است که در هلو خورده است.') + `
+    <div class="stats" id="cstats"></div>
+    <div class="card">
+      <div class="card-head">
+        <div class="seg" id="ckind"><button data-k="r">دریافتی</button><button data-k="p">پرداختی</button></div>
+        <label class="check">سررسید: <select id="cdue">${CHQ_DUE.map(d => `<option value="${d[0]}">${d[1]}</option>`).join('')}</select></label>
+        <span class="pv-dates" id="cdates" hidden>از <input id="cdf" dir="ltr" maxlength="10" placeholder="1405/01/01" value="${esc(cf ? g2j(cf) : '')}"> تا <input id="cdt" dir="ltr" maxlength="10" placeholder="1405/01/31" value="${esc(ct ? g2j(ct) : '')}"></span>
+        <div class="search">${ico('search')}<input id="cq" placeholder="جستجو: شماره، بانک، شخص، صاحب چک"></div>
+        <button class="ghost sm" id="crf">${ico('refresh')}تازه کردن</button>
+        <button class="ghost sm" id="ccsv">${ico('download')}خروجی اکسل</button>
+      </div>
+      <div class="seg pv-wrap" id="cst"></div>
+      <div class="pv-sum" id="csum"></div>
+      <div id="clist"></div>
+    </div>`;
+  $$('#ckind button').forEach(b => b.classList.toggle('on', b.dataset.k === kind0));
+  $('#cdue').value = due0; $('#cdates').hidden = due0 !== 'custom';
+  $('#cq').value = uiGet('q', '');
+  let data = null, tm = 0;
+  const load = async fresh => {
+    const kind = uiGet('kind', 'r'), st = uiGet('st', 'open'), due = $('#cdue').value;
+    let extra = '';
+    if (due === 'custom') { const f = j2g($('#cdf').value), t = j2g($('#cdt').value); if (!f || !t) { $('#clist').innerHTML = emptyBox('تاریخ‌ها را به شکل ۱۴۰۵/۰۹/۰۱ بنویسید', 'clock'); return; } uiSet('cf', f); uiSet('ct', t); extra = `&from=${f}&to=${t}`; }
+    $('#clist').innerHTML = `<div class="empty">${ico('clock')}در حال خواندن چک‌ها از هلو…</div>`;
+    try {
+      data = await api(`/api/cheques?kind=${kind}&st=${st}&due=${due}${extra}&q=${encodeURIComponent($('#cq').value.trim())}${fresh ? '&fresh=1' : ''}`);
+      const rec = data.kind === 'r';
+      $('#cstats').innerHTML = stat('cheque', 'blue', moneyShort(data.open.amount), rec ? 'دریافتی وصول‌نشده (نزد صندوق و در جریان)' : 'پرداختی پاس‌نشده', fa(data.open.count) + ' چک')
+        + stat('alert', data.overdue.count ? 'err' : 'ok', moneyShort(data.overdue.amount), 'سررسید گذشته', fa(data.overdue.count) + ' چک')
+        + stat('clock', 'gold', moneyShort(data.today.amount), 'سررسید امروز', fa(data.today.count) + ' چک')
+        + stat('layers', 'blue', moneyShort(data.week.amount), 'سررسید ۷ روز آینده', fa(data.week.count) + ' چک');
+      const sts = [['open', rec ? 'وصول‌نشده' : 'پاس‌نشده'], ['all', 'همه']].concat(data.statuses.map(x => [x.status, `${x.text} (${fa(x.count)})`]));
+      $('#cst').innerHTML = sts.map(x => `<button data-s="${x[0]}" class="${x[0] === st ? 'on' : ''}">${esc(x[1])}</button>`).join('');
+      $$('#cst button').forEach(b => b.onclick = () => { uiSet('st', b.dataset.s); load(); });
+      $('#csum').innerHTML = `<span>${fa(data.total.count)} چک</span><span>جمع: <b>${money(data.total.amount)}</b> ریال</span>${data.from || data.to ? `<span class="muted">سررسید ${data.from ? 'از ' + jFa(data.from) : ''} ${data.to ? 'تا ' + jFa(data.to) : ''}</span>` : ''}${data.shown < data.total.count ? `<span class="muted">${fa(data.shown)} مورد اول نشان داده شده</span>` : ''}`;
+      $('#clist').innerHTML = data.rows.length ? chqTable(data.rows) : emptyBox('چکی با این شرایط نیست', 'cheque');
+      bindChq($('#clist'));
+    } catch (e) { $('#clist').innerHTML = emptyBox(e.message, 'alert'); }
+  };
+  $$('#ckind button').forEach(b => b.onclick = () => { uiSet('kind', b.dataset.k); uiSet('st', 'open'); $$('#ckind button').forEach(x => x.classList.toggle('on', x === b)); load(); });
+  $('#cdue').onchange = () => { uiSet('due', $('#cdue').value); $('#cdates').hidden = $('#cdue').value !== 'custom'; load(); };
+  ['#cdf', '#cdt'].forEach(id => $(id).onchange = () => load());
+  $('#cq').oninput = () => { uiSet('q', $('#cq').value); clearTimeout(tm); tm = setTimeout(() => load(), 300); };
+  $('#crf').onclick = () => load(true);
+  $('#ccsv').onclick = () => { if (!data) return; downloadCsv('cheques-' + (data.kind === 'r' ? 'received' : 'paid'), [['سررسید', 'شماره چک', 'شماره صیادی', 'بانک', 'شعبه', 'طرف حساب', 'کد طرف حساب', 'صاحب چک', 'مبلغ', 'وضعیت', 'تاریخ ثبت', 'توضیحات']].concat(data.rows.map(x => [x.due ? fdt(x.due, 'd') : '', x.no, x.sayad, x.bank, x.branch, x.partyName, x.partyCode, x.owner, Math.round(x.amount), x.statusText, x.date ? fdt(x.date, 'd') : '', x.comment]))); };
+  load();
+}
+async function pageMyCheques() {
+  loading();
+  const r = await api('/api/my/cheques');
+  view.innerHTML = pageHead('چک‌های من', 'چک‌هایی که به شرکت داده‌اید و وضعیت آن‌ها') + `
+    <div class="stats">${stat('clock', 'blue', money(r.wait.amount), 'در انتظار وصول (ریال)', fa(r.wait.count) + ' چک')}${stat('x', r.bounced.count ? 'err' : 'ok', money(r.bounced.amount), 'برگشتی (ریال)', fa(r.bounced.count) + ' چک')}</div>
+    <div class="card">${r.rows.length ? `<div class="table-wrap"><table><thead><tr><th>سررسید</th><th>شماره چک</th><th>بانک</th><th>مبلغ (ریال)</th><th>وضعیت</th><th></th></tr></thead><tbody>
+      ${r.rows.map(x => `<tr><td class="num">${x.due ? fdt(x.due, 'd') : '—'}</td><td class="num"><span class="ltr">${esc(x.no)}</span></td><td class="small">${esc(x.bank)}${x.branch ? ' · ' + esc(x.branch) : ''}</td><td class="num strong">${money(x.amount)}</td><td>${chqBadge(x.status, x.statusText)}</td><td>${dueText(x.due, x.status !== 'wait')}</td></tr>`).join('')}
+    </tbody></table></div>` : emptyBox('چکی ثبت نشده است', 'cheque')}</div>`;
+}
+
+// ------------------------------------------------------------------ cash boxes and banks (صندوق و بانک): balances and lines of Holoo's accounting documents
+function moneyGroup(title, icon, g) {
+  const same = g.holoo !== null && Math.abs(g.holoo - g.total) < 1;
+  return `<div class="card"><div class="card-head"><h2>${ico(icon)} ${title}</h2>${g.holoo === null ? '' : same ? '<span class="badge b-ok">برابر با مانده هلو</span>' : `<span class="badge b-err">مانده هلو: ${money(g.holoo)}</span>`}</div>
+    ${g.rows.length ? `<div class="table-wrap"><table><thead><tr><th>حساب</th><th>مانده (ریال)</th><th>آخرین گردش</th></tr></thead><tbody>
+      ${g.rows.map(x => `<tr class="click" data-m="${esc(x.id)}"><td class="strong">${esc(x.name)}</td><td class="num">${balText(x.balance)}</td><td class="num small">${x.last ? fdt(x.last, 'd') : '—'}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('حسابی با گردش پیدا نشد', icon)}</div>`;
+}
+async function pageMoney() {
+  view.innerHTML = pageHead('صندوق و بانک', 'مانده و گردش صندوق‌ها و حساب‌های بانکی، مستقیم از اسناد حسابداری هلو (فقط خواندن).', `<button class="sec" id="mrf">${ico('refresh')}تازه کردن</button>`) + `
+    <div class="stats" id="mstats"></div>
+    <div class="pv-grid" id="mbal"></div>
+    <div class="card"><div class="card-head"><h2>دریافت و پرداخت (نقد و بانک)</h2></div>
+      <div class="card-head">${periodPicker('mm', '7')}
+        <div class="seg" id="mkind"><button data-v="all">همه</button><button data-v="cash">صندوق</button><button data-v="bank">بانک</button></div>
+        <div class="seg" id="mdir"><button data-v="all">همه</button><button data-v="in">ورودی</button><button data-v="out">خروجی</button></div>
+        <div class="search">${ico('search')}<input id="mq" placeholder="جستجو: شخص، حساب، شرح، شماره سند"></div>
+        <button class="ghost sm" id="mcsv">${ico('download')}خروجی اکسل</button></div>
+      <div class="pv-sum" id="msum"></div><div id="mlist"></div></div>`;
+  let data = null, tm = 0, seq = 0;
+  $('#mq').value = uiGet('q', '');
+  const bal = async fresh => {
+    $('#mbal').innerHTML = `<div class="card"><div class="empty">${ico('clock')}در حال خواندن از هلو…</div></div>`;
+    try {
+      const r = await api('/api/money' + (fresh ? '?fresh=1' : ''));
+      $('#mstats').innerHTML = stat('wallet', 'gold', balText(r.cash.total), 'جمع مانده صندوق‌ها') + stat('bank', 'blue', balText(r.bank.total), 'جمع مانده بانک‌ها');
+      $('#mbal').innerHTML = moneyGroup('صندوق‌ها', 'wallet', r.cash) + moneyGroup('بانک‌ها', 'bank', r.bank);
+      $$('#mbal tr[data-m]').forEach(tr => tr.onclick = () => location.hash = '#/money/' + encodeURIComponent(tr.dataset.m));
+    } catch (e) { $('#mbal').innerHTML = `<div class="card">${emptyBox(e.message, 'alert')}</div>`; }
+  };
+  const load = async p => {
+    p = p || readPeriod('mm') || periodOf('7');
+    const my = ++seq;
+    $('#mlist').innerHTML = `<div class="empty">${ico('clock')}در حال خواندن از هلو…</div>`;
+    try {
+      const r = await api(`/api/money/moves?from=${p[0]}&to=${p[1]}&kind=${uiGet('kind', 'all')}&dir=${uiGet('dir', 'all')}&q=${encodeURIComponent($('#mq').value.trim())}`);
+      if (my !== seq) return; data = r;
+      $('#msum').innerHTML = `<span>${fa(r.count)} ردیف</span><span>جمع ورودی: <b>${money(r.in)}</b></span><span>جمع خروجی: <b>${money(r.out)}</b></span>${r.transferIn || r.transferOut ? `<span class="muted">از این مقدار، انتقال بین صندوق و بانک: ورودی ${money(r.transferIn)}، خروجی ${money(r.transferOut)}</span>` : ''}<span class="muted">${periodText(r.from, r.to)}</span>${r.rows.length < r.count ? `<span class="muted">${fa(r.rows.length)} ردیف اول نشان داده شده</span>` : ''}`;
+      $('#mlist').innerHTML = r.rows.length ? `<div class="table-wrap"><table><thead><tr><th>تاریخ</th><th>سند</th><th>صندوق / بانک</th><th>طرف دیگر سند</th><th>شرح</th><th>ورودی (ریال)</th><th>خروجی (ریال)</th></tr></thead><tbody>
+        ${r.rows.map(x => `<tr><td class="num small">${fdt(x.date, 'd')}</td><td class="num">${toFa(x.no)}</td><td class="small"><a href="#/money/${encodeURIComponent(x.id)}">${esc(x.account)}</a></td><td>${x.others.map(esc).join('، ')}${x.more ? ` <span class="muted small">و ${fa(x.more)} حساب دیگر</span>` : ''}${x.transfer ? ' <span class="badge">انتقال داخلی</span>' : ''}</td><td class="small muted">${esc(x.text)}</td><td class="num">${x.in ? money(x.in) : ''}</td><td class="num">${x.out ? money(x.out) : ''}</td></tr>`).join('')}</tbody></table></div>` : emptyBox('در این بازه گردشی نیست', 'bank');
+    } catch (e) { if (my === seq) $('#mlist').innerHTML = emptyBox(e.message, 'alert'); }
+  };
+  [['mkind', 'kind'], ['mdir', 'dir']].forEach(([id, k]) => $$('#' + id + ' button').forEach(b => { b.classList.toggle('on', b.dataset.v === uiGet(k, 'all')); b.onclick = () => { uiSet(k, b.dataset.v); $$('#' + id + ' button').forEach(x => x.classList.toggle('on', x === b)); load(); }; }));
+  bindPeriod('mm', load);
+  $('#mq').oninput = () => { uiSet('q', $('#mq').value); clearTimeout(tm); tm = setTimeout(() => load(), 300); };
+  $('#mrf').onclick = () => { bal(true); load(); };
+  $('#mcsv').onclick = () => { if (!data) return; downloadCsv('cash-bank', [['تاریخ', 'شماره سند', 'صندوق / بانک', 'طرف دیگر سند', 'شرح', 'ورودی', 'خروجی', 'انتقال داخلی']].concat(data.rows.map(x => [fdt(x.date, 'd'), x.no, x.account, x.others.join('، '), x.text, Math.round(x.in), Math.round(x.out), x.transfer ? 'بله' : '']))); };
+  bal(); load();
+}
+async function pageMoneyAccount(id) {
+  view.innerHTML = pageHead('گردش صندوق / بانک', '<span id="nsub"></span>', `<button class="sec" onclick="history.back()">${ico('arrow')}بازگشت</button><button class="sec" id="npr">${ico('print')}چاپ</button><button class="ghost" id="ncsv">${ico('download')}خروجی اکسل</button>`) + `
+    <div class="card noprint"><div class="card-head">${periodPicker('np', 'month')}</div></div><div class="stats" id="nstats"></div><div class="card"><div class="table-wrap" id="nlist"></div></div>`;
+  let data = null;
+  const load = async p => {
+    $('#nlist').innerHTML = `<div class="empty">${ico('clock')}در حال خواندن از هلو…</div>`;
+    try {
+      const r = data = await api(`/api/money/account/${encodeURIComponent(id)}?from=${p[0]}&to=${p[1]}`);
+      const i = r.rows.reduce((s, x) => s + x.bed, 0), o = r.rows.reduce((s, x) => s + x.bes, 0), close = r.opening + i - o;
+      $('#nsub').textContent = r.name + ' · ' + periodText(r.from, r.to);
+      $('#nstats').innerHTML = stat('clock', 'blue', balText(r.opening), 'مانده از قبل') + stat('doc', 'ok', money(i), 'بدهکار (ورودی) این بازه') + stat('doc', 'err', money(o), 'بستانکار (خروجی) این بازه') + stat('bank', 'gold', balText(close), 'مانده پایان بازه');
+      $('#nlist').innerHTML = `<table class="nosort"><thead><tr><th>تاریخ</th><th>سند</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th><th>مانده</th></tr></thead><tbody>
+        <tr class="pv-open"><td colspan="5">مانده از قبل</td><td class="num strong">${balText(r.opening)}</td></tr>
+        ${r.rows.map(x => `<tr><td class="num small">${fdt(x.date, 'd')}</td><td class="num">${toFa(x.no)}</td><td>${esc(x.text)}</td><td class="num">${x.bed ? money(x.bed) : ''}</td><td class="num">${x.bes ? money(x.bes) : ''}</td><td class="num">${balText(x.balance)}</td></tr>`).join('')}</tbody></table>`;
+    } catch (e) { $('#nlist').innerHTML = emptyBox(e.message, 'alert'); }
+  };
+  bindPeriod('np', load);
+  $('#npr').onclick = () => window.print();
+  $('#ncsv').onclick = () => { if (!data) return; downloadCsv('account-' + id, [['تاریخ', 'شماره سند', 'شرح', 'بدهکار', 'بستانکار', 'مانده']].concat([['', '', 'مانده از قبل', '', '', Math.round(data.opening)]], data.rows.map(x => [fdt(x.date, 'd'), x.no, x.text, Math.round(x.bed), Math.round(x.bes), Math.round(x.balance)]))); };
+  load(readPeriod('np') || periodOf('month'));
 }
 
 // ------------------------------------------------------------------ CRM
@@ -763,7 +1048,7 @@ async function pageReports() {
 }
 
 // ------------------------------------------------------------------ users and permissions (administrator)
-const PERM_NAMES = { dash: 'داشبورد', sales: 'فاکتورها و اسناد', customers: 'مشتری‌ها', crm: 'ثبت پیگیری (CRM)', targets: 'دیدن تارگت', 'targets.edit': 'تعریف تارگت', reports: 'گزارش‌ها', purchase: 'دیدن فاکتور خرید' };
+const PERM_NAMES = { dash: 'داشبورد', sales: 'فاکتورها و اسناد', customers: 'مشتری‌ها', accounts: 'حساب اشخاص (مانده و گردش)', cheques: 'چک‌های دریافتی و پرداختی', cash: 'صندوق و بانک (کل شرکت)', crm: 'ثبت پیگیری (CRM)', targets: 'دیدن تارگت', 'targets.edit': 'تعریف تارگت', reports: 'گزارش‌ها', purchase: 'دیدن فاکتور خرید' };
 async function pageUsers() {
   loading();
   const r = await api('/api/users');
@@ -781,7 +1066,7 @@ async function pageUsers() {
 }
 async function userForm(u, allPerms) {
   let hu = []; try { hu = await api('/api/holoo/users'); } catch (e) { }
-  const isNew = !u; u = u || { id: 0, username: '', fullName: '', role: 'staff', perms: ['dash', 'sales', 'customers', 'crm', 'targets', 'reports'], holooUser: 0, ownOnly: false, custCode: '', custName: '', active: true };
+  const isNew = !u; u = u || { id: 0, username: '', fullName: '', role: 'staff', perms: ['dash', 'sales', 'customers', 'accounts', 'cheques', 'crm', 'targets', 'reports'], holooUser: 0, ownOnly: false, custCode: '', custName: '', active: true };
   modal(`<h2>${isNew ? 'کاربر جدید' : 'ویرایش کاربر ' + esc(u.username)}</h2>
     <label for="uU">نام کاربری</label><input id="uU" dir="ltr" value="${esc(u.username)}" ${isNew ? '' : 'disabled'}>
     <label for="uF">نام و نام خانوادگی</label><input id="uF" value="${esc(u.fullName)}">
@@ -841,7 +1126,15 @@ async function pageSettings() {
         <div class="row" style="margin-top:10px"><button class="sec" id="uChk">${ico('refresh')}بررسی الان</button><button class="gold" id="uIns" ${up.latest && up.latest.newer ? '' : 'disabled'}>${ico('download')}نصب الان</button></div>
         ${up.log.length ? `<pre class="pv-log">${up.log.map(esc).join('\n')}</pre>` : ''}
       </div>
-    </div>`;
+    </div>
+    <div class="card"><div class="card-head"><h2>${ico('wallet')} بررسی حساب اشخاص</h2><span class="grow"></span><a href="/api/schema/export"><button class="ghost sm">${ico('download')}خروجی ساختار حساب‌های هلو (برای توسعه)</button></a></div><div id="accChk" class="small"><span class="muted">در حال بررسی…</span></div></div>`;
+  api('/api/accounts-check').then(r => {
+    const m = r.map, st = r.stat || {};
+    $('#accChk').innerHTML = m.error ? `<p class="err">${esc(m.error)}</p><div class="muted ltr">${esc((m.columns || []).join(', '))}</div>`
+      : `<div class="pv-kv"><span>ستون‌های پیدا شده در SND_LIST</span><b class="ltr">sanad=${esc(m.sanad)} col=${esc(m.col)} moien=${esc(m.moien || '-')} tafzili=${esc(m.taf || '-')} bed=${esc(m.bed)} bes=${esc(m.bes)} text=${esc(m.comment || '-')}</b>
+         <span>سرفصل‌های دارای گردش</span><b>${fa(st.accounts)}</b><span>اشخاص دارای سرفصل در هلو</span><b>${fa(st.withAccount)} از ${fa(st.persons)}</b><span>اشخاص دارای گردش</span><b>${fa(st.matched)}</b></div>
+         ${st.error ? `<p class="err">${esc(st.error)}</p>` : ''}<p class="muted">برای اطمینان، مانده چند مشتری را با گزارش مانده حساب خود هلو مقایسه کنید.</p>`;
+  }).catch(e => { $('#accChk').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
   $('#sD').value = s.holooDb || ''; $('#sR').value = s.returnType || '';
   $('#sSave').onclick = async () => { try { await api('/api/settings', { body: { company: $('#sC').value, holooDb: $('#sD').value, returnType: $('#sR').value, linePriceCol: $('#sP').value } }); toast('ذخیره شد'); pageSettings(); } catch (e) { toast(e.message, 5000); } };
   const saveUp = async () => { try { await api('/api/settings', { body: { updateAuto: $('#uAuto').checked, updateHour: +$('#uHour').value } }); toast('ذخیره شد'); } catch (e) { toast(e.message, 5000); } };
@@ -854,7 +1147,7 @@ async function pageSettings() {
 async function pageHoloo() {
   loading();
   const tables = await api('/api/schema/tables');
-  view.innerHTML = pageHead('ساختار هلو', 'جدول‌ها و ستون‌های دیتابیس هلو، فقط برای دیدن؛ ستون‌های رمز نشان داده نمی‌شوند. برای طراحی بخش‌های بعدی (حساب‌ها، چک‌ها، اشخاص) لازم است.') + `
+  view.innerHTML = pageHead('ساختار هلو', 'جدول‌ها و ستون‌های دیتابیس هلو، فقط برای دیدن؛ ستون‌های رمز نشان داده نمی‌شوند. برای طراحی بخش‌های بعدی (حساب‌ها، چک‌ها، اشخاص) لازم است.', `<a href="/api/schema/export"><button class="sec">${ico('download')}خروجی ساختار حساب‌ها</button></a>`) + `
     <div class="card"><div class="card-head"><div class="search">${ico('search')}<input id="hq" placeholder="نام جدول"></div><label class="check"><input type="checkbox" id="hn" checked> فقط جدول‌های دارای داده</label></div><div class="table-wrap" id="hl"></div></div>`;
   const draw = () => {
     const q = $('#hq').value.trim().toLowerCase(), nz = $('#hn').checked;
