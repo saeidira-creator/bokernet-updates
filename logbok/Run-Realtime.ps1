@@ -52,6 +52,7 @@ $start = $lastRun.AddMinutes(-1)
 
 Write-LogBokLog -Message "اجرای بلادرنگ؛ بازه از $start | realtime run; from $start" -Config $cfg
 
+$runT0 = Get-Date; $global:LBTiming = @{}
 try {
     # همیشه آرایه؛ با یک یافتهٔ تنها، += بعدی خطای op_Addition می‌داد | always an array: a single finding made later += fail (op_Addition)
     $findings = @(Invoke-LogBokDetectors -Config $cfg -Start $start)
@@ -79,6 +80,13 @@ if (Test-Path (Join-Path (Get-LBStateDir -Config $cfg) 'push')) {
     try { Import-Module (Join-Path $root 'LogBok.Reports.psm1') -Force -DisableNameChecking; $findings += @(Get-LBEndpointFindings -Config $cfg) }
     catch { Write-LogBokLog -Message "خطا در سلامتِ سیستم‌ها | endpoint health failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 }
+
+# the compiled program: an antivirus that blocks it is reported with the name of the computer (once a day)
+try {
+    Import-Module (Join-Path $root 'LogBok.Engine.psm1') -Force -DisableNameChecking
+    $ef = Get-LBEngineFinding -InstallDir $root
+    if ($ef -and (Test-LBSeenOnce -Config $cfg -Bucket 'engine' -Key $ef.Key -Hours 24)) { $findings += (New-Finding -Category 'EndpointHealth' -Severity 'Warning' -Machine $ef.Machine -Time (Get-Date) -Title $ef.Title -Details $ef.Details -Key $ef.Key) }
+} catch { Write-LogBokLog -Message "بررسی برنامه کامپایل‌شده انجام نشد | compiled program check failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
 # امنیتِ ایمیل (Exchange) — فقط روی سروری که Exchange نصب دارد | Mail Security (runs only on an Exchange server)
 if ($cfg.Enabled.MailSec -ne $false) {
@@ -171,6 +179,13 @@ try {
     Import-Module (Join-Path $root 'LogBok.Alerts.psm1') -Force -DisableNameChecking
     $sent = Send-LBRoutedAlerts -Config $cfg -Findings $fresh -State $state
 } catch { Write-LogBokLog -Message "خطا در ارسالِ هشدار | sending alerts failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
+
+# how long this run took and which checks were the slowest (for support)
+try {
+    $tm = [ordered]@{ at = 'at ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture); seconds = [int]((Get-Date) - $runT0).TotalSeconds; host = [Diagnostics.Process]::GetCurrentProcess().ProcessName; slowest = [ordered]@{} }
+    foreach ($k in @($global:LBTiming.Keys | Sort-Object { - $global:LBTiming[$_] } | Select-Object -First 8)) { $tm.slowest[$k] = $global:LBTiming[$k] }
+    [IO.File]::WriteAllText((Join-Path (Get-LBStateDir -Config $cfg) 'realtime-timing.json'), (ConvertTo-Json -InputObject $tm -Depth 4), (New-Object Text.UTF8Encoding($false)))
+} catch { }
 
 # sensitive actions that wait for a second administrator (only when two-person approval is on)
 if ($cfg.Approval -and $cfg.Approval.Enabled -eq $true) {
