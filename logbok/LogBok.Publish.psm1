@@ -92,6 +92,14 @@ function Invoke-LBPublishUpdate {
         Copy-Item (Join-Path $InstallDir $f) -Destination (Join-Path $dist $f) -Force
         $mServer.Files[$f] = (Get-FileHash -Path (Join-Path $dist $f) -Algorithm SHA256).Hash
     }
+    # --- LogBok.exe: the same code, compiled, with this version (servers only). Without it nothing is published. ---
+    $bx = Join-Path $InstallDir 'owner\build-exe.ps1'
+    if (Test-Path $bx) {
+        $xo = Join-Path $dist 'LogBok.exe'
+        [void](& $bx -Source $InstallDir -OutFile $xo -Version $Version)
+        $xr = (& $xo '--check' | Out-String).Trim(); if ($xr -notmatch '^OK \d+') { throw "the compiled program is not usable: $xr" }
+        $mServer.Files['LogBok.exe'] = (Get-FileHash -Path $xo -Algorithm SHA256).Hash
+    }
     Write-LBManifest -Dist $dist -Name 'server' -Manifest $mServer -KeyFile $key
 
     # --- تاریخچهٔ انتشار | publish history ---
