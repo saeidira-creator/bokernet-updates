@@ -108,7 +108,7 @@ function Invoke-LBFwGovernanceCheck {
     $unknown = Get-LBUnknownFwRules -ExtraAllow $ExtraAllow
     if ($unknown.Count -gt 0) {
         $domain = Test-LBDomainJoined
-        $scope = if ($domain) { 'domain (GPO merge-off توصیه می‌شود؛ اثر نمی‌کند ولی خبر می‌دهیم)' } else { 'standalone' }
+        $scope = if ($domain) { 'domain (turning off local rule merge by GPO is recommended)' } else { 'standalone' }
         $list = ($unknown | ForEach-Object {
             $det = "$($_.Name) [$($_.Direction)/$($_.Action)]"
             $pp = @(); if ($_.Protocol -and $_.Protocol -ne 'Any') { $pp += [string]$_.Protocol }; if ($_.LocalPort -and $_.LocalPort -ne 'Any') { $pp += 'port ' + $_.LocalPort }
