@@ -14,8 +14,8 @@ $cfg = Get-LogBokConfig
 try {
     $r = Invoke-LBLicenseWatch -Config $cfg -Root $root -Force:$Force -NoMail:$List
     $r.Items | Sort-Object DaysLeft | Format-Table Name, Type, Expiry, DaysLeft, Status -AutoSize | Out-String | Write-Host
-    if ($r.Sent) { Write-LogBokLog -Message "LicenseWatch: ایمیلِ یادآوریِ تمدید ارسال شد ($($r.Alerting.Count) مورد)" -Config $cfg }
-    elseif ($r.Alerting.Count -gt 0) { Write-LogBokLog -Message "LicenseWatch: $($r.Alerting.Count) مورد در بازهٔ هشدار؛ یادآوریِ این هفته قبلاً ارسال شده" -Config $cfg }
+    if ($r.Sent) { Write-LogBokLog -Message "ایمیل یادآوری تمدید ارسال شد ($($r.Alerting.Count) مورد) | license renewal reminder sent ($($r.Alerting.Count) item(s))" -Config $cfg }
+    elseif ($r.Alerting.Count -gt 0) { Write-LogBokLog -Message "$($r.Alerting.Count) لایسنس در بازه هشدار؛ یادآوری این هفته قبلا ارسال شده | $($r.Alerting.Count) license(s) near expiry; this week's reminder was already sent" -Config $cfg }
 } catch {
     Write-LogBokLog -Message "LicenseWatch error: $($_.Exception.Message)" -Level ERROR -Config $cfg
     exit 1
