@@ -309,8 +309,8 @@ function Test-LBConnTarget {
         $mg=@(Test-LBMgmtAllow -Config $Config); $mgMiss=@($mg | Where-Object { -not $_.Enabled })
         if ($mg.Count) {
             [void]$res.Add((New-LBConn -Target $Target -Channel 'mgmt-allow' -Ok ($mgMiss.Count -eq 0) -Ms 0 `
-                -Detail ("{0}/{1} rules" -f ($mg.Count-$mgMiss.Count), $mg.Count) `
-                -Reason $(if($mgMiss.Count){('رولِ همیشه‌بازِ مدیریت ناقص است: ' + (@($mgMiss.Name) -join ',') + ' | management allow-rules missing')}else{''}) `
+                -Detail ("{0}/{1} قاعده | {0}/{1} rules" -f ($mg.Count-$mgMiss.Count), $mg.Count) `
+                -Reason $(if($mgMiss.Count){('قاعده‌های همیشه‌باز مدیریت ناقص است (' + (@($mgMiss.Name) -join ',') + ') | management allow-rules missing (' + (@($mgMiss.Name) -join ',') + ')')}else{''}) `
                 -Remedy 'خودکار در اجرای بعدی ساخته می‌شود | auto-created next run'))
         }
         # syslog listener up?
@@ -437,7 +437,7 @@ function Test-LBConnTarget {
             $gp=@{ ComputerName=$Target; LogName='Security'; MaxEvents=1; ErrorAction='Stop' }; if ($cred) { $gp.Credential = $cred }; [void]@(Get-WinEvent @gp); $elOk=$true }
         catch {
             $m=$_.Exception.Message
-            if ($m -match 'Access is denied|دسترسی|0x5') { $reason='دسترسی رد شد (احراز هویت/مجوز) | access denied'; $remedy='حسابِ اجرای موتور باید عضوِ Event Log Readers یا Administrators مقصد باشد | the engine account must be in the target''s Event Log Readers or Administrators' }
+            if ($m -match 'Access is denied|دسترسی|0x5') { $reason='دسترسی رد شد (احراز هویت/مجوز) | access denied'; $remedy='حساب اجرای موتور باید در مقصد عضو گروه خواندن لاگ رویدادها یا مدیران باشد | the engine account must be in the target''s Event Log Readers or Administrators' }
             elseif ($m -match 'RPC server is unavailable|0x6ba|RPC') { $reason='RPC در دسترس نیست | RPC server unavailable'; $remedy='پورت 135 + پویا باز؛ سرویسِ Remote Registry/Event Log روشن | open port 135 + dynamic; start Remote Registry / Event Log service' }
             elseif ($m -match 'No events were found|هیچ رویدادی') { $elOk=$true }
             else { $reason=("خطا در خواندنِ رویداد | event read failed: {0}" -f $m); $remedy='اتصال و مجوز را بررسی کنید | check the connection and permissions' }
