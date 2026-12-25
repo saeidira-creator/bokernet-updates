@@ -175,8 +175,8 @@ function New-LBPushEvent {
 # the wanted lines. If the C# part cannot be compiled, the old way of reading is used.
 $script:LBPushIndexCs = @"
 using System; using System.IO; using System.Text; using System.Collections.Generic;
-public static class LBPushIndex1 {
-  class F { public long Pos; public List<long> Off = new List<long>(); public List<int> Len = new List<int>(); public List<int> Id = new List<int>(); }
+public static class LBPushIndex2 {
+  class F { public long Pos; public List<long> Off = new List<long>(); public List<int> Len = new List<int>(); public List<int> Id = new List<int>(); public List<long> T = new List<long>(); }
   static Dictionary<string, F> files = new Dictionary<string, F>(StringComparer.OrdinalIgnoreCase);
   static FileStream Open(string p) { return new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.SequentialScan); }
   static int FindId(byte[] b, int s, int e) {
@@ -184,6 +184,16 @@ public static class LBPushIndex1 {
       int v = 0; bool any = false; for (int k = i + 4; k < e && b[k] >= 48 && b[k] <= 57; k++) { v = v * 10 + (b[k] - 48); any = true; }
       return any ? v : -1; }
     return -1; }
+  static int D2(byte[] b, int i) { int x = b[i] - 48, y = b[i+1] - 48; return (x < 0 || x > 9 || y < 0 || y > 9) ? -1 : x * 10 + y; }
+  // the "t" field as UTC ticks; 0 = not readable (then the event is always handed over and checked by the caller)
+  static long FindT(byte[] b, int s, int e) {
+    for (int i = s; i + 26 < e; i++) if (b[i] == 34 && b[i+1] == 116 && b[i+2] == 34 && b[i+3] == 58 && b[i+4] == 34) {
+      int p = i + 5; int c = D2(b, p), y = D2(b, p+2), mo = D2(b, p+5), d = D2(b, p+8), h = D2(b, p+11), mi = D2(b, p+14), se = D2(b, p+17);
+      if (c < 0 || y < 0 || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || se < 0 || se > 59) return 0;
+      int q = p + 19; if (q < e && b[q] == 46) { q++; while (q < e && b[q] >= 48 && b[q] <= 57) q++; }
+      if (q >= e || b[q] != 90) return 0;
+      try { return new DateTime(c * 100 + y, mo, d, h, mi, se, DateTimeKind.Utc).Ticks; } catch { return 0; } }
+    return 0; }
   static F Scan(string p, FileStream fs) {
     F f; if (!files.TryGetValue(p, out f)) { f = new F(); files[p] = f; }
     long len = fs.Length;
@@ -199,7 +209,7 @@ public static class LBPushIndex1 {
         int nl = Array.IndexOf(buf, (byte)10, from, end - from);
         if (nl < 0) break;
         int le = nl; if (le > st && buf[le-1] == 13) le--;
-        if (le > st) { f.Off.Add(baseOff + st); f.Len.Add(le - st); f.Id.Add(FindId(buf, st, le)); }
+        if (le > st) { f.Off.Add(baseOff + st); f.Len.Add(le - st); f.Id.Add(FindId(buf, st, le)); f.T.Add(FindT(buf, st, le)); }
         st = nl + 1; from = st; f.Pos = baseOff + st;
       }
       have = end - st; if (st > 0 && have > 0) Buffer.BlockCopy(buf, st, buf, 0, have);
@@ -207,12 +217,13 @@ public static class LBPushIndex1 {
     }
     return f; }
   // matching lines, newest (last written) first; skip/take let the caller stop early
-  public static string[] Read(string path, int[] ids, int skip, int take) {
+  public static string[] Read(string path, int[] ids, int skip, int take, long from) {
     var res = new List<string>(); HashSet<int> want = (ids != null && ids.Length > 0) ? new HashSet<int>(ids) : null;
     using (FileStream fs = Open(path)) {
       F f = Scan(path, fs);
       for (int i = f.Off.Count - 1; i >= 0 && res.Count < take; i--) {
         if (want != null && !want.Contains(f.Id[i])) continue;
+        if (f.T[i] != 0 && f.T[i] < from) continue;
         if (skip > 0) { skip--; continue; }
         byte[] b = new byte[f.Len[i]]; fs.Position = f.Off[i]; int got = 0;
         while (got < b.Length) { int n = fs.Read(b, got, b.Length - got); if (n <= 0) break; got += n; }
@@ -223,7 +234,7 @@ public static class LBPushIndex1 {
 "@
 function Test-LBPushIndex {
     if ($null -eq $script:LBPushIndexOk) {
-        try { if (-not ('LBPushIndex1' -as [type])) { Add-Type -TypeDefinition $script:LBPushIndexCs -ErrorAction Stop }; $script:LBPushIndexOk = $true } catch { $script:LBPushIndexOk = $false }
+        try { if (-not ('LBPushIndex2' -as [type])) { Add-Type -TypeDefinition $script:LBPushIndexCs -ErrorAction Stop }; $script:LBPushIndexOk = $true } catch { $script:LBPushIndexOk = $false }
     }
     return $script:LBPushIndexOk
 }
@@ -238,6 +249,7 @@ function Get-LBPushEvents {
     $fromKey = $from.AddHours(-1).ToString('yyyyMMddHH', [Globalization.CultureInfo]::InvariantCulture)
     $ids = @{}; foreach ($x in @($Id | Where-Object { $null -ne $_ })) { $ids[[int]$x] = $true }
     $out = New-Object System.Collections.ArrayList
+    $fromT = $from.ToUniversalTime().AddSeconds(-2).Ticks      # the index keeps whole seconds
     $fast = Test-LBPushIndex; $idArr = [int[]]@($ids.Keys)
     $seen = New-Object 'System.Collections.Generic.HashSet[string]'      # an event stored twice (agent retry) counts once
     foreach ($f in @(Get-ChildItem -Path $dir -Filter '*.ndjson' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ge $fromKey } | Sort-Object Name -Descending)) {
@@ -245,7 +257,7 @@ function Get-LBPushEvents {
             $skip = 0
             try {
                 while ($out.Count -lt $MaxEvents) {
-                    $part = [LBPushIndex1]::Read($f.FullName, $idArr, $skip, 1000); if (-not $part.Count) { break }
+                    $part = [LBPushIndex2]::Read($f.FullName, $idArr, $skip, 1000, $fromT); if (-not $part.Count) { break }
                     $skip += $part.Count
                     foreach ($ln in $part) {
                         $o = $null; try { $o = $ln | ConvertFrom-Json } catch { continue }
