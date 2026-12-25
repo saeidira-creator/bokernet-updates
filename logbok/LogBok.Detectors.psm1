@@ -1166,7 +1166,13 @@ function Invoke-DetectProcesses {
 # no longer stops all detection, and the log names the detector and the line.
 function Invoke-LBDetectorSafe {
     param([string]$Name, [scriptblock]$Body, $Config)
-    try { return @(& $Body) }
+    $t0 = Get-Date
+    try {
+        $r = @(& $Body)
+        # in a report with a time budget, slow checks are named in the log
+        if ($global:LBDeadline -and ((Get-Date) - $t0).TotalSeconds -ge 60) { try { Write-LogBokLog -Message ("بررسی {0} در گزارش {1} ثانیه طول کشید | report check {0} took {1} s" -f $Name, [int]((Get-Date) - $t0).TotalSeconds) -Config $Config } catch { } }
+        return $r
+    }
     catch {
         $where = ''; try { $ii = $_.InvocationInfo; if ($ii) { $where = ' @ ' + [IO.Path]::GetFileName([string]$ii.ScriptName) + ':' + $ii.ScriptLineNumber } } catch { }
         try { Write-LogBokLog -Message ("آشکارساز {0} خطا داد (بقیه ادامه دادند) | detector {0} failed (others continued): {1}{2}" -f $Name, $_.Exception.Message, $where) -Level WARN -Config $Config } catch { }
