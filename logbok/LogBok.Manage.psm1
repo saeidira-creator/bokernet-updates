@@ -64,6 +64,7 @@ function Get-LBManageView {
     if ($silent.Count) { $x = (@($silent | Sort-Object) | Select-Object -First 5) -join ', '; $w += & $add 'Warning' "$($silent.Count) سیستم بیش از یک ساعت خبری نداده ($x) | $($silent.Count) computer(s) silent for over an hour ($x)" 'computers' }
     if ($need.Count) { $x = (@($need | Sort-Object) | Select-Object -First 5) -join ', '; $w += & $add 'Warning' "$($need.Count) سیستم به‌روزرسانی امنیتی نصب‌نشده دارد ($x) | $($need.Count) computer(s) miss security updates ($x)" 'endpoints' }
     $bad = @($Jobs | Where-Object { $_.Enabled -and ($_.State -eq 'Missing' -or ($_.LastCode -and @(0, 267009, 267011, 2147946720) -notcontains [long]$_.LastCode)) }); if ($bad.Count) { $w += & $add 'Warning' "$($bad.Count) کار زمان‌بندی‌شده خطا دارد | $($bad.Count) scheduled job(s) failed" 'jobs' }
+    try { $ej = Join-Path $StateDir 'engine.json'; if (Test-Path -LiteralPath $ej) { $eo = [IO.File]::ReadAllText($ej) | ConvertFrom-Json; if ([string]$eo.status -eq 'blocked') { $w += & $add 'Warning' "ضدویروس روی $($eo.computer) جلوی برنامه لاگ‌بوک را گرفته است | the antivirus on $($eo.computer) blocks the LogBok program" 'jobs' } } } catch { }
     if ($null -ne $exp -and $exp -ge 0 -and $exp -le 30) { $w += & $add 'Warning' "لایسنس تا $exp روز دیگر تمام می‌شود | the license ends in $exp day(s)" 'updates' }
     if ($oth) { $w += & $add 'Info' "$oth رخداد دیگر باز است | $oth other incident(s) open" 'incidents' }
     # what kind of wrong-password events happened this week
