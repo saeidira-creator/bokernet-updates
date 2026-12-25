@@ -172,6 +172,12 @@ try {
     $sent = Send-LBRoutedAlerts -Config $cfg -Findings $fresh -State $state
 } catch { Write-LogBokLog -Message "خطا در ارسالِ هشدار | sending alerts failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
 
+# sensitive actions that wait for a second administrator (only when two-person approval is on)
+if ($cfg.Approval -and $cfg.Approval.Enabled -eq $true) {
+    try { Import-Module (Join-Path $root 'LogBok.Approval.psm1') -Force -DisableNameChecking; [void](Send-LBApprovalMails -StateDir (Get-LBStateDir -Config $cfg) -Config $cfg) }
+    catch { Write-LogBokLog -Message "ارسال ایمیل تاییدها انجام نشد | approval mail failed: $($_.Exception.Message)" -Level WARN -Config $cfg }
+}
+
 $state['LastRealtimeRun'] = (Get-Date).ToString('o', [Globalization.CultureInfo]::InvariantCulture)
 Save-LogBokState -State $state -Config $cfg
 Write-LogBokLog -Message "پایان اجرای بلادرنگ؛ یافته=$($findings.Count) بحرانی=$($critical.Count) ایمیل=$sent | realtime run finished; findings=$($findings.Count) critical=$($critical.Count) mails=$sent" -Config $cfg
