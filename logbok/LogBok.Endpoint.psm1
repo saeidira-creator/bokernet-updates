@@ -9,7 +9,7 @@
 #  دستورها هرگز «متنِ اسکریپتِ دلخواه» نیستند؛ فقط انواعِ ازپیش‌تعریف‌شده با پارامترِ اعتبارسنجی‌شده.
 # ==========================================================================
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
-$script:ActionTypes = @('kill-pid','quarantine-file','restore-file','scan-file','collect-processes','inventory','defender-scan','defender-update','isolate','unisolate','kill-process','block-ip','unblock-ip','reboot','update-agent','sync-policy','posture-scan','fix-posture','patch-scan','install-updates','set-server','logoff-session','disconnect-session','message-session','uninstall')
+$script:ActionTypes = @('kill-pid','quarantine-file','restore-file','scan-file','collect-processes','inventory','defender-scan','defender-update','isolate','unisolate','kill-process','block-ip','unblock-ip','reboot','update-agent','sync-policy','posture-scan','fix-posture','patch-scan','install-updates','set-server','logoff-session','disconnect-session','message-session','disable-user','enable-user','unlock-user','uninstall')
 $script:PostureFixable = @('fw-on','av-rt','av-sig','smb1','rdp-nla','uac','guest','autorun','wdigest','lsa-ppl','ntlm','llmnr','anon','ps2','screenlock','pwlen','lockout','wuauserv','audit-logon')
 $script:WeekDays = @('Saturday','Sunday','Monday','Tuesday','Wednesday','Thursday','Friday')
 
@@ -211,6 +211,7 @@ function Add-LBAgentAction {
         'fix-posture'  { $a.checks = @(@($Arguments.checks) | ForEach-Object { [string]$_ } | Where-Object { $script:PostureFixable -contains $_ } | Select-Object -Unique); if (-not $a.checks.Count) { throw 'no fixable setting selected' } }
         'install-updates' { $a.scope = $(if ([string]$Arguments.scope -eq 'all') { 'all' } else { 'security' }); $a.reboot = $(if ([string]$Arguments.reboot -eq 'if-needed') { 'if-needed' } else { 'never' }) }
         'logoff-session'     { $a.id = [int]$Arguments.id; if ($a.id -le 0) { throw 'invalid session id' } }
+        { $_ -in 'disable-user', 'enable-user', 'unlock-user' } { $u = ([string]$Arguments.user).Trim(); if ($u -notmatch '^[\p{L}\p{N}_.\- ]{1,64}$') { throw 'invalid user name' }; $a.user = $u }
         'disconnect-session' { $a.id = [int]$Arguments.id; if ($a.id -le 0) { throw 'invalid session id' } }
         'message-session'    { $a.id = [int]$Arguments.id; if ($a.id -le 0) { throw 'invalid session id' }; $tx = ([string]$Arguments.text -replace '[\x00-\x08\x0b\x0c\x0e-\x1f]', '').Trim(); if (-not $tx) { throw 'message text required' }; if ($tx.Length -gt 500) { $tx = $tx.Substring(0, 500) }; $a.text = $tx }
         'set-server'   { $a.names = @(@($Arguments.names) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -match '^[A-Za-z0-9_.\-]{1,255}$' -and $_ -notmatch '^\d{1,3}(\.\d{1,3}){3}$' } | Select-Object -Unique)
