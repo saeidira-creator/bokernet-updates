@@ -148,6 +148,8 @@ $script:AuditFa = @(
     , @('^approval (\S+): rejected \(requested by (.*)\)$', 'درخواست $1 از $2 رد شد')
     , @('^approval (\S+): cancelled.*$', 'درخواست $1 لغو شد')
     , @('^approved action (\S+) FAILED.*$', 'کار تاییدشده $1 انجام نشد')
+    , @('^compiled program turned ON$', 'برنامه کامپایل‌شده روشن شد')
+    , @('^compiled program turned OFF$', 'برنامه کامپایل‌شده خاموش شد')
     , @('^two-person approval turned ON$', 'تایید دونفره روشن شد')
     , @('^two-person approval turned OFF$', 'تایید دونفره خاموش شد')
     , @('^cleared (\d+) queued command\(s\) for agent (.*)$', '$1 دستور در صف ایجنت $2 پاک شد')
