@@ -73,7 +73,7 @@ function Invoke-DetectDhcp {
         if ($full -ge 1) {
             $f += [pscustomobject]@{ Category='AppLog'; Severity='Warning'; Machine=$srv; Time=(Get-Date)
                 Title=("کمبودِ آدرسِ DHCP — {0} رویداد | DHCP scope exhaustion — {0} events" -f $full)
-                Details=("سرور DHCP: {0} | رویدادهای کمبود/پاکسازی: {1}" -f $srv,$full); Key=("DHCP|FULL|{0}" -f $srv) }
+                Details=("سرور DHCP | DHCP server: {0}`nرویدادهای کمبود یا پاک‌سازی | Exhaustion or cleanup events: {1}" -f $srv,$full); Key=("DHCP|FULL|{0}" -f $srv) }
         }
     }
     return $f
