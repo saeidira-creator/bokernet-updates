@@ -1,7 +1,7 @@
 ﻿# ==========================================================================
 #  LogBok.Lang.psm1 - لایهٔ دوزبانه (فارسی / انگلیسی)  |  Bilingual layer
-#  زبان از config.psd1 → Language خوانده می‌شود: 'fa' | 'en' | 'both'
-#  Language is read from config.psd1 → Language: 'fa' | 'en' | 'both'
+#  زبان از config.psd1 → Language خوانده می‌شود: 'fa' | 'en'
+#  Language is read from config.psd1 → Language: 'fa' | 'en'
 # ==========================================================================
 
 $script:L = @{
@@ -109,7 +109,8 @@ function Get-LBCategoryTitle {
 }
 
 function Get-LogBokLang { param($Config)
-    if ($Config -and $Config.Language) { return $Config.Language } else { return 'both' }
+    # one language only (v2.1.29): the former 'both' means Persian
+    if ($Config -and [string]$Config.Language -eq 'en') { return 'en' } else { return 'fa' }
 }
 
 # متن محلی‌شده را برمی‌گرداند | returns localized text
@@ -126,4 +127,88 @@ function T {
     }
 }
 
-Export-ModuleMember -Function T,Get-LogBokLang,Get-LBCategoryKeys,Get-LBCategoryTitle
+# ==========================================================================
+#  v2.1.29: ONE language everywhere. Findings, messages and logs carry both languages
+#  ("فارسی | English", either order, also per line and per label). ConvertTo-LBOneLang keeps only the
+#  language of the interface; what has no twin goes through the label and phrase tables below.
+#  Data (names, paths, raw event text) is never changed.
+# ==========================================================================
+$script:OneLabels = @{
+    'تعداد ورود ناموفق در بازه'='Failed logons in window'; 'تعداد عملیات مخرب در بازه'='Destructive operations in window'; 'تعداد تلاش ناموفق در بازه'='Failed attempts in window'; 'مجموع ورود ناموفق در بازه'='Total failed logons in window'
+    'کاربران امتحان‌شده'='Users tried'; 'بخشی از اسکریپت'='Script excerpt'; 'نمونه فایل‌ها'='Sample files'; 'میانه معمول'='Usual median'; 'مقدار فعلی'='Current value'; 'کاربر هدف'='Target user'; 'کل درخواست'='Total requests'
+    'بار بلاک'='Block count'; 'در بازه'='In window'; 'سیستم'='Computer'; 'مبدا'='Source'; 'مبدأ'='Source'; 'کاربر'='User'; 'توسط'='By'; 'کشور'='Country'; 'دستگاه'='Device'; 'مقدار'='Value'; 'دلیل'='Reason'; 'شیء'='Object'; 'شدت'='Severity'
+    'پیام'='Message'; 'سرور'='Server'; 'پاکسازی'='Cleanup'; 'متریک'='Metric'; 'نوع'='Type'; 'منبع'='Source'; 'تلاش'='Attempts'; 'تا'='Until'; 'سرویس‌ها'='Services'; 'صفت'='Attribute'; 'عملیات'='Operation'; 'رویداد'='Event'
+    'نشانه‌ها'='Indicators'; 'سند'='Document'; 'چاپگر'='Printer'; 'مولفه‌ها'='Components'; 'گروه'='Group'; 'عضو'='Member'; 'سرور SQL'='SQL server'; 'سرور IIS'='IIS server'; 'سرور FTP'='FTP server'; 'پوشه/کلید'='Folder/key'; 'تعداد'='Count'
+    'تعداد ورود ناموفق (خطای 18456) در بازه'='Failed logons (error 18456) in window'; 'خطای 4xx در بازه'='4xx errors in window'; 'ورود ناموفق (530) در بازه'='Failed logons (530) in window'; 'تعداد بلیت سرویس RC4 در بازه'='RC4 service tickets in window'
+    'دستگاه/IP'='Device/IP'; 'امتیاز z'='z-score'; 'شهرت(Abuse)'='Abuse score'; 'مشکل'='Problem'; 'راه حل'='Fix'
+}
+$script:OnePhrases = [ordered]@{
+    'درخواست Directory-Replication داد (نشانه سرقت اعتبارنامه).'='requested Directory-Replication (a sign of credential theft).'
+    'نصب‌کننده تأییدشده لاگ‌بوک (SHA-256) اجرا شد. اگر شما نصب نکرده‌اید بررسی کنید.'='A verified LogBok installer (SHA-256) was run. If you did not install it, please check.'
+    'یک سرویس حیاتی متوقف/قطع شد'='A critical service stopped'; 'الگوی همبسته روی'='Correlated pattern on'
+    'SMBv1 قدیمی و آسیب‌پذیر است (EternalBlue/WannaCry).'='SMBv1 is old and vulnerable (EternalBlue/WannaCry).'
+    'SMBv1 را غیرفعال کنید؛ ویندوزهای امروزی به آن نیاز ندارند.'='Disable SMBv1; current Windows versions do not need it.'
+    'حساب مهمان مسیر ورود ناشناس فراهم می‌کند.'='The guest account allows anonymous access.'; 'حساب Guest را غیرفعال کنید.'='Disable the Guest account.'
+    'نبود NLA، RDP را در برابر حمله آسیب‌پذیرتر می‌کند.'='Without NLA, RDP is easier to attack.'; 'NLA را برای RDP فعال کنید.'='Turn on NLA for RDP.'
+    'گذرواژه به‌صورت متن ساده در رجیستری ذخیره شده است.'='The password is stored as clear text in the registry.'; 'AutoLogon را غیرفعال و گذرواژه را حذف کنید.'='Disable AutoLogon and remove the password.'
+    'مسیر اجرایی سرویس کوتیشن ندارد و زمینه ربایش را فراهم می‌کند.'='The service path has no quotes and can be hijacked.'; 'مسیر اجرایی سرویس را داخل کوتیشن بگذارید.'='Put the service path in quotes.'
+    'پایگاه ویروس به‌روز نیست و شناسایی ضعیف می‌شود.'='The virus database is out of date, so detection is weaker.'; 'امضاها را به‌روزرسانی کنید.'='Update the signatures.'
+    'نسخه ۲ لاگ‌برداری ندارد و برای دور زدن استفاده می‌شود.'='Version 2 has no logging and is used to bypass monitoring.'; 'ویژگی PowerShell v2 را غیرفعال کنید.'='Disable the PowerShell v2 feature.'
+    'یک سرویس امنیتی/پایه در حال اجرا یا خودکار نیست.'='A security or core service is not running or not automatic.'; 'سرویس را روی Automatic بگذارید و اجرا کنید.'='Set the service to Automatic and start it.'
+    'اعتبارنامه workgroup موجود نیست (گاوصندوق/CSV)'='No workgroup credential (vault/CSV)'; 'آماده (نصب مجدد/ترمیم)'='Ready (reinstall/repair)'; 'آماده برای نصب'='Ready to install'
+    'WinRM خاموش است و روشن نشد (RPC/فایروال). با GPO یا دستی WinRM را فعال کنید.'='WinRM is off and could not be turned on (RPC/firewall). Turn it on by GPO or by hand.'
+    'کپی فایل‌ها ناموفق (دسترسی admin share؟)'='Copying the files failed (admin share access?)'; 'ترمیم/به‌روزرسانی شد'='Repaired/updated'; 'نصب شد'='Installed'; 'سقف لایسنس'='License limit of'; 'پر است'='is used up'
+    'محلی/خصوصی'='local/private'; 'بدون متن'='no text'; 'نامشخص'='unknown'; 'افزودن مقدار'='value added'; 'حذف مقدار'='value removed'; 'از کش'='from cache'; 'لاگ‌بوک'='LogBok'; 'فایل'='file(s)'
+}
+$script:ReFa = New-Object Text.RegularExpressions.Regex('[\u0600-\u06FF]', 'Compiled')
+$script:OneCache = $null
+function Format-LBFaKey { param([string]$s) return ([regex]::Replace($s, '[\u064B-\u0655\u0670]', '')).Replace('ۀ', 'ه').Trim() }
+function ConvertTo-LBOneLang {
+    param([Parameter(Position = 0)][AllowNull()][AllowEmptyString()][string]$Text, [Parameter(Position = 1)][string]$Lang = 'fa')
+    if (-not $Text -or -not $script:ReFa.IsMatch($Text)) { return $Text }
+    $en = ($Lang -eq 'en')
+    if (-not $script:OneCache) { $h = @{}; foreach ($k in $script:OneLabels.Keys) { $h[(Format-LBFaKey $k)] = $script:OneLabels[$k] }; $script:OneCache = $h }
+    $field = { param($x) $m = [regex]::Match($x, '^\s*([^:]{1,60}?)\s*:'); $m.Success -and $script:OneCache.ContainsKey((Format-LBFaKey $m.Groups[1].Value)) }
+    $lines = foreach ($line in ($Text -split '\r?\n')) {
+        if (-not $script:ReFa.IsMatch($line)) { $line; continue }
+        $pad = [regex]::Match($line, '^\s*').Value
+        $seg = @([regex]::Split($line, '\s+\|\s+'))
+        if ($seg.Count -eq 1 -and $line -notmatch '\|') { $sl = @([regex]::Split($line, '\s+/\s+')); if ($sl.Count -eq 2 -and $script:ReFa.IsMatch($sl[0]) -ne $script:ReFa.IsMatch($sl[1])) { $seg = $sl } }
+        $o = @(); $i = 0
+        while ($i -lt $seg.Count) {
+            $a = $seg[$i]
+            if ($i + 1 -lt $seg.Count) {
+                $b = $seg[$i + 1]; $fa1 = $script:ReFa.IsMatch($a); $fa2 = $script:ReFa.IsMatch($b)
+                # "فارسی (.. | english ..)" or a Persian value inside the English half: decide by the first letters
+                if ($fa1 -and $fa2) { $fa2 = -not ([regex]::IsMatch($b, '^[\s"''(\[]*[A-Za-z]') -and [regex]::Matches($b, '[A-Za-z]').Count -gt $script:ReFa.Matches($b).Count) }
+                if ($fa1 -ne $fa2 -and -not (& $field $a) -and -not (& $field $b)) {
+                    if ($fa1) { $f = $a; $e = $b } else { $f = $b; $e = $a }
+                    $keep = if ($en) { $e } else { $f }; $other = if ($en) { $f } else { $e }
+                    # the value stands only after the second half:  "مبدأ | source: 10.0.0.5"
+                    if ($keep -notmatch ':' -and -not [object]::ReferenceEquals($keep, $b)) { $vm = [regex]::Match($other, '^[^:]{1,70}:\s*(.*)$'); if ($vm.Success -and $vm.Groups[1].Value -notmatch '^[a-z]+ [a-z]+') { $keep = $keep.TrimEnd() + ': ' + $vm.Groups[1].Value } }
+                    $o += $keep; $i += 2; continue
+                }
+            }
+            $o += $a; $i++
+        }
+        $r = ($o -join ' | ')
+        if ($en) {
+            if ($script:ReFa.IsMatch($r)) {
+                $r = [regex]::Replace($r, '[\u0600-\u06FF][\u0600-\u06FF\u200c ]*/([A-Za-z][A-Za-z \-]*?)(?=\s*:)', '$1')
+                $r = (@($r -split ' \| ') | ForEach-Object { $m = [regex]::Match($_, '^(\s*)([^:]{1,60}?)(\s*:)(.*)$'); if ($m.Success -and $script:OneCache.ContainsKey((Format-LBFaKey $m.Groups[2].Value))) { $m.Groups[1].Value + $script:OneCache[(Format-LBFaKey $m.Groups[2].Value)] + ':' + $m.Groups[4].Value } else { $_ } }) -join ' | '
+                $r = Format-LBFaMarks $r
+                foreach ($p in $script:OnePhrases.Keys) { if ($r.Contains($p)) { $r = $r.Replace($p, $script:OnePhrases[$p]) } }
+                $r = [regex]::Replace($r, '\s*\([^()]*[\u0600-\u06FF][^()]*\)', '')
+            }
+            $r = $r.Replace('،', ',').Replace('؛', ';').Replace('؟', '?')
+            $r = [regex]::Replace($r, '[\u06F0-\u06F9]', { param($m) [string]([int][char]$m.Value - 0x06F0) })
+        } else { $r = [regex]::Replace($r, '([\u0600-\u06FF][\u0600-\u06FF\u200c ]*)/[A-Za-z][A-Za-z \-]*?(?=\s*:)', '$1') }
+        if ($pad -and -not $r.StartsWith($pad)) { $r = $pad + $r }
+        $r
+    }
+    return ($lines -join "`n")
+}
+# drop the short vowel marks so that the phrase table matches both spellings
+function Format-LBFaMarks { param([string]$s) return [regex]::Replace($s, '[\u064B-\u0655\u0670]', '') }
+
+Export-ModuleMember -Function T,Get-LogBokLang,Get-LBCategoryKeys,Get-LBCategoryTitle,ConvertTo-LBOneLang
