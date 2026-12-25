@@ -295,7 +295,7 @@ function Invoke-LBGpoCommit {
         $e = $_.Exception; $ie = $e.InnerException
         $denied = ($ie -is [UnauthorizedAccessException]) -or ($e.HResult -eq -2147024891) -or ($ie -and $ie.HResult -eq -2147024891) -or ("$($e.Message) $(if ($ie) { $ie.Message })" -match '(?i)access is denied|0x80070005')
         if (-not $denied) { throw }
-        throw ("حسابِ واردشده اجازهٔ این کار را در اکتیودایرکتوری ندارد ({0})؛ از حسابی در Domain Admins استفاده کنید یا اجازهٔ ساخت/ویرایشِ GPO و لینک روی OU را بدهید | Access is denied in Active Directory while trying to {0}: use a Domain Admins account, or delegate GPO create/edit (Group Policy Creator Owners) and 'Link GPOs' on the target OUs" -f $Step)
+        throw ("حسابِ واردشده اجازهٔ این کار را در اکتیودایرکتوری ندارد ({0})؛ از حساب مدیر دامنه استفاده کنید یا اجازهٔ ساخت/ویرایشِ GPO و لینک روی OU را بدهید | Access is denied in Active Directory while trying to {0}: use a Domain Admins account, or delegate GPO create/edit (Group Policy Creator Owners) and 'Link GPOs' on the target OUs" -f $Step)
     }
 }
 
@@ -441,7 +441,7 @@ function Test-LBAgentDeployReady {
         $me = if ($ctx.Credential) { $ctx.Credential.UserName } else { [Security.Principal.WindowsIdentity]::GetCurrent().Name }
         [void]$pol.psbase.ObjectSecurity
         _a 'policies-container' $true ("CN=Policies readable as {0}" -f $me) ''
-    } catch { _a 'policies-container' $false $_.Exception.Message 'حساب باید عضوِ Domain Admins یا Group Policy Creator Owners باشد | the account must be a Domain Admin or Group Policy Creator Owner' }
+    } catch { _a 'policies-container' $false $_.Exception.Message 'حساب باید مدیر دامنه یا سازنده سیاست گروهی باشد | the account must be a Domain Admin or Group Policy Creator Owner' }
     $drive = 'LBT' + [guid]::NewGuid().ToString('N').Substring(0, 5)
     try {
         $p = @{ Name = $drive; PSProvider = 'FileSystem'; Root = "\\$($ctx.DC)\SYSVOL"; ErrorAction = 'Stop' }; if ($ctx.Credential) { $p.Credential = $ctx.Credential }
