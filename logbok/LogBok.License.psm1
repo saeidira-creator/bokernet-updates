@@ -28,6 +28,7 @@ $script:PublicKeyXml = @'
 # >>> UPDATE-KEYS-BEGIN  (auto-filled by owner\update-key.ps1; signs updates only, never licenses)
 $script:UpdateKeysXml = @()
 $script:UpdateKeysXml += '<RSAKeyValue><Modulus>tZCdPonOGo6mzw2Ee9K1GsazETnC3Loi33ZAM2VOuNqogbfPHRgeiZvzX06d3lQkz3UD1pIsI2fCAaX5VuM6Q72N8SDAuAjYczmLwhFZvkvvDUPyD0AulFhP3z9hNIbxMojSxqIg2vAiI92z96XOy6RZkq87UetZLsYdoIVAlBJxMW5oFOahxrw+i+KgBchUOQ/fKGC20b7ICTwP4zfbQGBEewPpAzo2CaUbihugYqZVoMewfCh2e+S43sl/EJevI9R6lTO5gR1nIq9rUc8hd14OqeevuRSb+L0oANgoQYBAX5QUz5YFkeLrRmjcnS8SyHuDPYlf86tYeeTr8LbQvSVywxpmxevYzJA5JqSdLB8Ia8Flothsz5QwqjYCr3CPjzKdBJg6z5XPorlA3pZW761TH8Qx3pNihLXckBa9jTxqX0tVfX72cmKn9hkW+f8Pn47Td2XD6nuJxfQcrPi8F4lsPYhFC8zDZhQnLNpynNDRr2SMf67a9gxFyitv5B09</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+$script:UpdateKeysXml += '<RSAKeyValue><Modulus>0DXV11sf3F9WTBpJAvCkBl+f0HD7uD/cGVi/B0t0cyIOh5WfM1wdnTATSP+A1qD5oJqp5iXu3o8ej4i5pghqEgeT1NAtD8Yn3FnulMrHveVB5S1sWXLqvycRRnpveCGAHQ7/CLNuoGS3pVDHOTc6mfmRUXbFIlN7dfyHPEu1XvjsSHTqKCyaptS42nIOhZpe6rY/F0DOwwLRZZ6J6xac2uGyAKBpNHmZ4f47JgRzSQznrWhFwz0WwTHv2f21J2TyrwdaqXGHov+kUbUNYeuFVwYG/n3VJJihApFKUQ0KS3obsMXHzWgNk4PDRnqS5ou5LSjax7teglj8EO+9PVRIc1neJogGF1wP1wDDBbge9KY9nqQalnuMh1h2IlCIGzRO2QCh5HVFv+0UGrfwyad/qyDTKNXwr2L/H0id5G9QkUg+71HklBoCiOrZgKmQCVeQtUbs9eDrtsP+EAQq0fQPywAnkIfm+LtUmGTqCKbfI+hPlqZ3B2Z+jNZCvft4CAFJ</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
 # >>> UPDATE-KEYS-END
 
 $script:Header   = 'LOGBOK-LICENSE-2'
