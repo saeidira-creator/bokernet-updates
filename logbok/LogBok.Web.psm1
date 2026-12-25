@@ -160,6 +160,7 @@ function Get-LBArr { param($v) return @(@($v) | Where-Object { $null -ne $_ -and
 function Write-LBWebAudit {
     param([string]$User, [string]$Message)
     try { if (-not [Diagnostics.EventLog]::SourceExists('LogBok')) { New-EventLog -LogName Application -Source 'LogBok' } } catch { }
+    try { Use-LBModule 'LogBok.Approval' 'Add-LBAudit'; $sdA = $script:LBAuditState; if (-not $sdA) { $sdA = Get-LBStateDir -Config (Get-LogBokConfig -Path (Join-Path $script:Root 'config.psd1') -Raw) -Root $script:Root; $script:LBAuditState = $sdA }; Add-LBAudit -StateDir $sdA -User $User -Message $Message } catch { }
     try { Write-EventLog -LogName Application -Source 'LogBok' -EventId 9002 -EntryType Information -Message ("LogBok web console: {0} — by {1}" -f $Message, $User) } catch { }
 }
 
@@ -518,12 +519,24 @@ function ConvertFrom-LBWebPolicy {
 }
 
 function Invoke-LBWebApi {
-    param($Ctx, [string]$Path, [string]$Method, [string]$User)
+    param($Ctx, [string]$Path, [string]$Method, [string]$User, $ApprovedBody)
     $cfg = Get-LogBokConfig -Path (Join-Path $script:Root 'config.psd1')
     $lang = Get-LBWebLang -Config $cfg
     $sd = Get-LBStateDir -Config $cfg -Root $script:Root
     $body = $null
-    if ($Method -eq 'POST') { $body = Read-LBBody -Ctx $Ctx }
+    if ($PSBoundParameters.ContainsKey('ApprovedBody')) { $body = $ApprovedBody }       # a request that a second administrator has just approved
+    elseif ($Method -eq 'POST') { $body = Read-LBBody -Ctx $Ctx }
+    # two-person approval: a sensitive action becomes a request. If this cannot be checked, the action does not run.
+    if (-not $PSBoundParameters.ContainsKey('ApprovedBody') -and $cfg.Approval -and $cfg.Approval.Enabled -eq $true) {
+        if (-not (Get-Command Get-LBSensitiveAction -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $script:Root 'LogBok.Approval.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+        $sens = Get-LBSensitiveAction -Path $Path -Body $body -User $User
+        if ($sens -and $Method -ne 'POST') { return @{ __status = 405; error = 'POST only' } }
+        if ($sens) {
+            $aq = New-LBApprovalRequest -StateDir $sd -Path $Path -Body $body -User $User -Text $sens -Hours (Get-LBApprovalSettings $cfg).Hours
+            Write-LBWebAudit -User $User -Message ("approval requested ({0}): {1}" -f $aq.id, ($sens -split ' \| ', 2)[-1])
+            return [ordered]@{ ok = $true; pending = $true; id = $aq.id; message = (Format-LBTxt -s 'این کار حساس است و منتظر تایید یک مدیر دیگر ماند | this is a sensitive action; it now waits for another administrator' -Lang $lang) }
+        }
+    }
 
     switch ($Path) {
     # ---------------- عمومی | general ----------------
@@ -613,6 +626,7 @@ function Invoke-LBWebApi {
             conn=[ordered]@{ targets=$ct; down=$cf; warn=$cw; generated=$(if ($conn) { [string]$conn.Generated } else { '' }) }
             license=[ordered]@{ valid=[bool]$lic.Valid; company=[string]$lic.Company; permanent=[bool]$lic.Permanent; expiry=[string]$lic.Expiry; daysLeft=$(if ($null -ne $lic.DaysLeft) { [int]$lic.DaysLeft } else { $null }); reason=(Format-LBTxt -s (Get-LogBokLicenseReasonText -License $lic -Lang 'both') -Lang $lang); device=[string]$lic.DeviceCode }
             sessionsLive=$(try { $nS = 0; try { $nS += @(Get-LBLiveSessions | Where-Object { $_.st -eq 'Active' }).Count } catch { }; $pdS = Join-Path $sd 'push'; if (Test-Path $pdS) { foreach ($fS in @(Get-ChildItem $pdS -Recurse -Filter 'sessions.json' -File -ErrorAction SilentlyContinue)) { if ($fS.LastWriteTime -gt (Get-Date).AddMinutes(-10)) { try { $nS += @((Get-Content $fS.FullName -Raw | ConvertFrom-Json).Data | Where-Object { $_ -and $_.st -eq 'Active' }).Count } catch { } } } }; $nS } catch { 0 })
+            approvals=$(try { if ($cfg.Approval -and $cfg.Approval.Enabled -eq $true) { Use-LBModule 'LogBok.Approval' 'Get-LBApprovals'; @(Get-LBApprovals -StateDir $sd | Where-Object { $_.status -eq 'pending' }).Count } else { 0 } } catch { 0 })
             incidentsOpen=$inc.Count; jobsOn=@($jobs | Where-Object Enabled).Count; jobsTotal=$jobs.Count; jobsBad=$jobsBad; sources=$srcN
         }
     }
@@ -795,6 +809,78 @@ function Invoke-LBWebApi {
         return [ordered]@{ ok = $true; queued = $true }
     }
 
+    # ---------------- پاسخ یک‌کلیکی | one-click response to a finding ----------------
+    '/api/respond' {
+        Use-LBModule 'LogBok.LogonIntel' 'Test-LBOutsideIp'; Use-LBModule 'LogBok.Response' 'Get-LBResponsePlan'
+        $rf = Get-LBFinding -Config $cfg -Id ([string]$(if ($Method -eq 'POST') { $body.id } else { Get-LBQ $Ctx 'id' })); if (-not $rf) { return @{ __status = 404; error = 'not found' } }
+        $blk = @(); try { $blk = @(Get-LBGuardBlocks -InstallDir $script:Root | ForEach-Object { [string]$_.Ip }) } catch { }
+        $plan = Get-LBResponsePlan -StateDir $sd -Finding $rf -Entities (Get-LBEntities -r $rf) -ConsoleUser $User -Blocked $blk
+        if ($Method -ne 'POST') { foreach ($q in $plan.steps) { $q.text = Format-LBTxt -s $q.text -Lang $lang; $q.note = Format-LBTxt -s $q.note -Lang $lang }; return $plan }
+        $res = @(Invoke-LBResponse -StateDir $sd -InstallDir $script:Root -Config $cfg -Finding $rf -Plan $plan -Keys @(Get-LBArr $body.steps) -By $User)
+        foreach ($q in $res) { Write-LBWebAudit -User $User -Message ("response {0} for finding {1}: {2} - {3}" -f $q.key, $rf.id, $(if ($q.ok) { 'done' } else { 'FAILED' }), ($q.msg -split ' \| ', 2)[-1]); $q.text = Format-LBTxt -s $q.text -Lang $lang; $q.msg = Format-LBTxt -s $q.msg -Lang $lang }
+        return @{ results = $res }
+    }
+    '/api/respond/status' {
+        $ids = @(([string](Get-LBQ $Ctx 'ids' '')) -split ',' | Where-Object { $_ })
+        return @{ items = @(Get-LBAgentActions -StateDir $sd | Where-Object { $ids -contains [string]$_.Id } | ForEach-Object { [ordered]@{ id = [string]$_.Id; status = [string]$_.Status; ok = $_.Ok; output = [string]$_.Output } }) }
+    }
+    # ---------------- مدیران | how administrators normally sign in ----------------
+    '/api/adminwatch' {
+        Use-LBModule 'LogBok.LogonIntel' 'Test-LBOutsideIp'; Use-LBModule 'LogBok.AdminWatch' 'Get-LBAdminWatchList'
+        if ($Method -eq 'POST') {
+            if ($null -ne $body.enabled) { [void](Set-LBSetting -Path 'AdminWatch.Enabled' -Value ([bool]$body.enabled) -StateDir $sd) }
+            if ($null -ne $body.learnDays) { [void](Set-LBSetting -Path 'AdminWatch.LearnDays' -Value ([math]::Max(1, [math]::Min(60, [int]$body.learnDays))) -StateDir $sd) }
+            Write-LBWebAudit -User $User -Message ("administrator watch settings: enabled={0}, learning days={1}" -f $body.enabled, $body.learnDays)
+            return @{ ok = $true }
+        }
+        $ws = Get-LBAdminWatchSettings $cfg
+        return [ordered]@{ enabled = $ws.Enabled; learnDays = $ws.LearnDays; items = @(Get-LBAdminWatchList -StateDir $sd -Config $cfg) }
+    }
+    # ---------------- نمای مدیریتی | management page ----------------
+    '/api/manage' {
+        Use-LBModule 'LogBok.Response' 'Get-LBActiveAgents'; Use-LBModule 'LogBok.Approval' 'Get-LBApprovals'; Use-LBModule 'LogBok.Manage' 'Get-LBManageView'
+        $mv = Get-LBWebCached -Key 'manage' -Seconds 60 -Get { Get-LBManageView -StateDir $sd -Config $cfg -Jobs @(Get-LBWebJobs -Config $cfg) -License (Test-LogBokLicense -Config $cfg -NoClockUpdate) }
+        $wk = @($mv.work | ForEach-Object { [ordered]@{ sev = $_.sev; text = (Format-LBTxt -s $_.text -Lang $lang); go = $_.go } })
+        $rt = @(); try { $rt = @((Get-LBRisk -Config $cfg).GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 6 | ForEach-Object { [ordered]@{ ent = [string]$_.Key; score = [int][math]::Min(100, [math]::Round([double]$_.Value)) } }) } catch { }
+        return [ordered]@{ score = $mv.score; parts = $mv.parts; days = $mv.days; week = $mv.week; work = $wk; signins = $mv.signins; computers = $mv.computers; at = $mv.at; risk = $rt; company = [string](Test-LogBokLicense -Config $cfg -NoClockUpdate).Company }
+    }
+    # ---------------- تایید دونفره و گزارش کارها | two-person approval and action log ----------------
+    '/api/approvals' {
+        Use-LBModule 'LogBok.Approval' 'Get-LBApprovals'
+        $as = Get-LBApprovalSettings $cfg; $adm = @(Get-LBWebUserList -StateDir $sd | Where-Object { $_.role -eq 'admin' -and -not $_.disabled }).Count
+        return [ordered]@{ enabled = $as.Enabled; hours = $as.Hours; admins = $adm; items = @(Get-LBApprovals -StateDir $sd -User $User | Select-Object -First 100 | ForEach-Object { $_.text = Format-LBTxt -s $_.text -Lang $lang; $_.result = Format-LBTxt -s $_.result -Lang $lang; $_ }) }
+    }
+    '/api/approvals/settings' {
+        if ($Method -ne 'POST') { return @{ __status = 405; error = 'POST only' } }
+        if ($body.enabled -eq $true) {
+            $lgn = $false; try { $lgn = [bool](Get-LBAuthConfig $cfg).Enabled } catch { }
+            $adm = @(Get-LBWebUserList -StateDir $sd | Where-Object { $_.role -eq 'admin' -and -not $_.disabled }).Count
+            if (-not $lgn -or $adm -lt 2) { throw 'برای تایید دونفره دست‌کم دو کاربر مدیر فعال در کنسول لازم است؛ اول از صفحه کاربران مدیر دوم را بسازید | two-person approval needs at least two active console administrators; first add the second one on the Accounts page' }
+        }
+        [void](Set-LBSetting -Path 'Approval.Enabled' -Value ([bool]$body.enabled) -StateDir $sd)
+        if ($body.hours) { [void](Set-LBSetting -Path 'Approval.Hours' -Value ([math]::Max(1, [math]::Min(168, [int]$body.hours))) -StateDir $sd) }
+        Write-LBWebAudit -User $User -Message ("two-person approval turned {0}" -f $(if ($body.enabled) { 'ON' } else { 'OFF' }))
+        return @{ ok = $true }
+    }
+    '/api/approvals/decide' {
+        if ($Method -ne 'POST') { return @{ __status = 405; error = 'POST only' } }
+        Use-LBModule 'LogBok.Approval' 'Resolve-LBApproval'
+        $dq = Resolve-LBApproval -StateDir $sd -Id ([string]$body.id) -User $User -Decision ([string]$body.decision)
+        Write-LBWebAudit -User $User -Message ("approval {0}: {1} (requested by {2})" -f $dq.id, $dq.status, $dq.by)
+        if ($dq.status -ne 'approved') { return @{ ok = $true; status = $dq.status } }
+        try {
+            $ar = Invoke-LBWebApi -Ctx $Ctx -Path ([string]$dq.path) -Method 'POST' -User ("{0} + {1}" -f $dq.by, $User) -ApprovedBody $dq.body
+            if ($ar -is [System.Collections.IDictionary] -and $ar.Contains('error') -and $ar['error']) { throw [string]$ar['error'] }
+            Set-LBApprovalResult -StateDir $sd -Id $dq.id -Result 'انجام شد | done'
+            return @{ ok = $true; status = 'approved' }
+        } catch {
+            $em = $_.Exception.Message; Set-LBApprovalResult -StateDir $sd -Id $dq.id -Result ('خطا: ' + $em); Write-LBWebAudit -User $User -Message ("approved action {0} FAILED: {1}" -f $dq.id, $em); throw $em
+        }
+    }
+    '/api/audit' {
+        Use-LBModule 'LogBok.Approval' 'Get-LBAudit'
+        return [ordered]@{ items = @(Get-LBAudit -StateDir $sd -Max 300 -Text ([string](Get-LBQ $Ctx 'q' '')) | ForEach-Object { $_ } | ForEach-Object { $_.text = ConvertTo-LBAuditText -Text $_.text -Lang $lang; $_ }); broken = [string](Get-LBWebCached -Key 'auditchain' -Seconds 60 -Get { Test-LBAuditChain -StateDir $sd }) }
+    }
     # ---------------- اقدام روی رویداد | actions ----------------
     '/api/action' {
         $type = [string]$body.type; $val = ([string]$body.value).Trim(); $hostN = ([string]$body.host).Trim()
@@ -817,35 +903,22 @@ function Invoke-LBWebApi {
             }
             { $_ -in 'disable-user','enable-user','unlock-user' } {
                 if ($val -notmatch '^[A-Za-z0-9_.\-\\@ ]{1,104}$') { throw 'نامِ کاربرِ نامعتبر | invalid user name' }
-                $short = ($val -split '\\')[-1]
-                $fn = switch ($type) { 'disable-user' { 'Disable-LogBokUser' } 'enable-user' { 'Enable-LogBokUser' } default { 'Unlock-LogBokUser' } }
-                $done = $false; $how = ''
-                # حسابِ دامنه: با ADSI | domain account via ADSI
-                $joined = $false; try { $joined = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
-                if ($joined -and $body.domain -eq $true) {
-                    $ds = New-Object DirectoryServices.DirectorySearcher(([adsi]''), "(&(objectCategory=person)(sAMAccountName=$($short -replace '[()*\\]',''))))")
-                    $hit = $ds.FindOne()
-                    if (-not $hit) { throw "کاربر در دامنه پیدا نشد | user not found in AD: $short" }
-                    $de = $hit.GetDirectoryEntry()
-                    $uac = [int]$de.Properties['userAccountControl'].Value
-                    switch ($type) { 'disable-user' { $de.Properties['userAccountControl'].Value = ($uac -bor 2) } 'enable-user' { $de.Properties['userAccountControl'].Value = ($uac -band (-bnot 2)) } default { $de.Properties['lockoutTime'].Value = 0 } }
-                    $de.CommitChanges(); $done = $true; $how = 'AD'
-                } elseif (-not $hostN -or (Test-LBIsSelf (($hostN -split '[ (]')[0]))) {
-                    Use-LBModule 'LogBok.Identity' 'Get-LogBokLocalUsers'
-                    & $fn -User $short; $done = $true; $how = 'local'
-                } else {
-                    $h = ($hostN -split '[ (]')[0]
-                    $p = @{ ComputerName = $h; ScriptBlock = { param($f,$u) $lbd = @((Join-Path $env:ProgramData 'Agent'), 'C:\Scripts\LogBok') | Where-Object { Test-Path (Join-Path $_ 'LogBok.Identity.psm1') } | Select-Object -First 1; if (-not $lbd) { throw 'LogBok agent not found on this computer' }; Import-Module (Join-Path $lbd 'LogBok.Identity.psm1') -Force -DisableNameChecking; & $f -User $u }; ArgumentList = @($fn, $short); ErrorAction = 'Stop' }
-                    $cr = Get-LBTargetCredential -Computer $h -StateDir $sd; if ($cr) { $p.Credential = $cr }
-                    [void](Invoke-Command @p); $done = $true; $how = "remote $h"
-                }
-                Write-LBWebAudit -User $User -Message "$type $val ($how)"
-                return @{ ok = $done; message = (Format-LBTxt -s "انجام شد ($how) | done ($how)" -Lang $lang) }
+                # domain account first, then the account on that computer (through its agent)
+                Use-LBModule 'LogBok.Response' 'Set-LBAccount'
+                $um = Set-LBAccount -StateDir $sd -InstallDir $script:Root -User $val -Mode ($type -replace '-user$', '') -HostName $hostN -By $User
+                Write-LBWebAudit -User $User -Message ("{0} {1}: {2}" -f $type, $val, ($um -split ' \| ', 2)[-1])
+                return @{ ok = $true; message = (Format-LBTxt -s $um -Lang $lang) }
             }
             'isolate-host' {
                 $h = ($hostN -split '[ (]')[0]
                 $keep = @(Get-LBServerIPs | Select-Object -First 1)
                 if (-not $h -or (Test-LBIsSelf $h)) { throw 'ایزوله‌کردنِ خودِ سرورِ مدیریت از کنسولِ وب مجاز نیست | isolating the management server itself is not allowed here' }
+                Use-LBModule 'LogBok.Response' 'Get-LBActiveAgents'; $hs = Get-LBShortHost $h
+                if ((Get-LBActiveAgents $sd).ContainsKey($hs)) {
+                    [void](Add-LBAgentAction -StateDir $sd -Hosts @($hs) -Type 'isolate' -By $User)
+                    Write-LBWebAudit -User $User -Message "isolation of $hs ordered (through the agent)"
+                    return @{ ok = $true; message = (Format-LBTxt -s "دستور به ایجنت $hs داده شد و تا یک دقیقه دیگر اجرا می‌شود | sent to the agent of $hs; it runs within about a minute" -Lang $lang) }
+                }
                 $p = @{ ComputerName = $h; ScriptBlock = { param($ip) $lbd = @((Join-Path $env:ProgramData 'Agent'), 'C:\Scripts\LogBok') | Where-Object { Test-Path (Join-Path $_ 'LogBok.Firewall.psm1') } | Select-Object -First 1; if (-not $lbd) { throw 'LogBok agent not found on this computer' }; Import-Module (Join-Path $lbd 'LogBok.Firewall.psm1') -Force -DisableNameChecking; Invoke-LogBokIsolate -AllowIp $ip -InstallDir $lbd }; ArgumentList = @($keep); ErrorAction = 'Stop' }
                 $cr = Get-LBTargetCredential -Computer $h -StateDir $sd; if ($cr) { $p.Credential = $cr }
                 [void](Invoke-Command @p)
@@ -854,6 +927,12 @@ function Invoke-LBWebApi {
             }
             'restore-host' {
                 $h = ($hostN -split '[ (]')[0]
+                Use-LBModule 'LogBok.Response' 'Get-LBActiveAgents'; $hs = Get-LBShortHost $h
+                if ((Get-LBActiveAgents $sd).ContainsKey($hs)) {
+                    [void](Add-LBAgentAction -StateDir $sd -Hosts @($hs) -Type 'unisolate' -By $User)
+                    Write-LBWebAudit -User $User -Message "end of isolation of $hs ordered (through the agent)"
+                    return @{ ok = $true; message = (Format-LBTxt -s "دستور به ایجنت $hs داده شد و تا یک دقیقه دیگر اجرا می‌شود | sent to the agent of $hs; it runs within about a minute" -Lang $lang) }
+                }
                 $p = @{ ComputerName = $h; ScriptBlock = { $lbd = @((Join-Path $env:ProgramData 'Agent'), 'C:\Scripts\LogBok') | Where-Object { Test-Path (Join-Path $_ 'LogBok.Firewall.psm1') } | Select-Object -First 1; if (-not $lbd) { throw 'LogBok agent not found on this computer' }; Import-Module (Join-Path $lbd 'LogBok.Firewall.psm1') -Force -DisableNameChecking; Restore-LogBokIsolate -InstallDir $lbd }; ErrorAction = 'Stop' }
                 $cr = Get-LBTargetCredential -Computer $h -StateDir $sd; if ($cr) { $p.Credential = $cr }
                 [void](Invoke-Command @p)
