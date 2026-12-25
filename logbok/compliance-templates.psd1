@@ -6,7 +6,7 @@
 # ==========================================================================
 @{
     'ISO27001' = @{
-        Title = 'ISO/IEC 27001 — نمونه'
+        Title = 'ISO/IEC 27001 (نمونه) | ISO/IEC 27001 (sample)'
         Controls = @(
             @{ id='A.9.2';  name='مدیریت دسترسی کاربران | User access management'; cats=@('ActiveDirectory') }
             @{ id='A.9.4';  name='کنترل دسترسی به سیستم | System access control';   cats=@('BruteForce','SqlLogin','FtpAttack') }
@@ -17,7 +17,7 @@
         )
     }
     'PCI-DSS' = @{
-        Title = 'PCI-DSS — نمونه'
+        Title = 'PCI-DSS (نمونه) | PCI-DSS (sample)'
         Controls = @(
             @{ id='Req.1';  name='فایروال و کنترل ترافیک | Firewall & traffic';     cats=@('Firewall','FwGovernance') }
             @{ id='Req.5';  name='ضدِبدافزار | Anti-malware';                        cats=@('Defender','Ransomware','FileSuspicion') }
@@ -27,7 +27,7 @@
         )
     }
     'HIPAA' = @{
-        Title = 'HIPAA Security Rule — نمونه'
+        Title = 'HIPAA Security Rule (نمونه) | HIPAA Security Rule (sample)'
         Controls = @(
             @{ id='164.308(a)(1)'; name='مدیریت ریسک امنیتی | Security management'; cats=@('Vulnerability','Policy') }
             @{ id='164.308(a)(5)'; name='پایشِ ورود و بدافزار | Login & malware monitoring'; cats=@('BruteForce','Defender','Ransomware') }
@@ -37,7 +37,7 @@
         )
     }
     'GDPR' = @{
-        Title = 'GDPR — نمونه'
+        Title = 'GDPR (نمونه) | GDPR (sample)'
         Controls = @(
             @{ id='Art.32(1)';  name='امنیتِ پردازش | Security of processing'; cats=@('Defender','Ransomware','Firewall') }
             @{ id='Art.32(2)';  name='دسترسی و احراز هویت | Access & auth'; cats=@('ActiveDirectory','BruteForce','ADAttack') }
@@ -46,7 +46,7 @@
         )
     }
     'SOX' = @{
-        Title = 'SOX (IT General Controls) — نمونه'
+        Title = 'SOX (IT General Controls) (نمونه) | SOX (IT General Controls) (sample)'
         Controls = @(
             @{ id='ITGC-Access';  name='کنترلِ دسترسی و تفکیکِ وظایف | Access & SoD'; cats=@('ActiveDirectory','ADAttack','GPO') }
             @{ id='ITGC-Change';  name='مدیریتِ تغییر | Change management'; cats=@('FIM','FileACL','MemberServer') }
@@ -57,11 +57,11 @@
     'Local' = @{
         Title = 'چارچوبِ بومی سازمان | Organization baseline'
         Controls = @(
-            @{ id='L-1'; name='حساب‌های کاربری و گروه‌های حساس';   cats=@('ActiveDirectory') }
-            @{ id='L-2'; name='حملات ورود (ویندوز/SQL/IIS/FTP)';   cats=@('BruteForce','SqlLogin','IISAttack','FtpAttack') }
-            @{ id='L-3'; name='باج‌افزار و فایل';                  cats=@('Ransomware','MassFile','FileSuspicion') }
-            @{ id='L-4'; name='فایروال و آنتی‌ویروس';             cats=@('Firewall','Defender','FwGovernance') }
-            @{ id='L-5'; name='سلامت سرویس و آسیب‌پذیری';          cats=@('ServiceState','Vulnerability','Policy') }
+            @{ id='L-1'; name='حساب‌های کاربری و گروه‌های حساس | User accounts and sensitive groups';   cats=@('ActiveDirectory') }
+            @{ id='L-2'; name='حملات ورود (ویندوز/SQL/IIS/FTP) | Sign-in attacks (Windows/SQL/IIS/FTP)';   cats=@('BruteForce','SqlLogin','IISAttack','FtpAttack') }
+            @{ id='L-3'; name='باج‌افزار و فایل | Ransomware and files';                  cats=@('Ransomware','MassFile','FileSuspicion') }
+            @{ id='L-4'; name='فایروال و آنتی‌ویروس | Firewall and antivirus';             cats=@('Firewall','Defender','FwGovernance') }
+            @{ id='L-5'; name='سلامت سرویس و آسیب‌پذیری | Service health and vulnerabilities';          cats=@('ServiceState','Vulnerability','Policy') }
         )
     }
 }
