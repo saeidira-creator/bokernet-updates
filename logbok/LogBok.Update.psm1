@@ -32,6 +32,27 @@ function Test-LogBokManifest {
     } catch { return $null }
 }
 
+# --- v2.1.28: no downgrade -----------------------------------------------------------------
+#  Every old package still carries a valid vendor signature, so "signed" alone would let anyone
+#  who can write to the feed push customers back to an old, weaker version. Only a NEWER build is
+#  accepted. Old date-style versions (2026.10.28.2227) count as older than the 2.x series.
+function ConvertTo-LBBuildVersion {
+    param([string]$Text)
+    $s = ([string]$Text).Trim().TrimStart('v', 'V')
+    if ($s -notmatch '^\d{1,9}(\.\d{1,9}){1,3}$') { return $null }
+    $v = [version]$s
+    if ($v.Major -ge 2000) { return [version]'0.0' }
+    return $v
+}
+function Test-LBVersionNewer {
+    param([string]$Remote, [string]$Local)
+    $r = ConvertTo-LBBuildVersion $Remote
+    if (-not $r) { return $false }
+    $l = ConvertTo-LBBuildVersion $Local
+    if (-not $l) { return $true }       # fresh or unknown install: any signed version is fine
+    return ($r -gt $l)
+}
+
 function Write-LBUpdateEvent {
     param([int]$Id, [string]$Type, [string]$Msg)
     try { if (-not [System.Diagnostics.EventLog]::SourceExists('LogBok')) { New-EventLog -LogName Application -Source 'LogBok' } } catch {}
@@ -60,6 +81,8 @@ function Invoke-LogBokSelfUpdate {
         Write-LBUpdateEvent 9001 Warning "LogBok update rejected on ${env:COMPUTERNAME}: version.json signature missing/invalid at $src"
         return $null
     }
+
+    if (-not (Test-LBVersionNewer -Remote ([string]$remote.Version) -Local $localVer)) { return $null }   # signed but older: ignored
 
     $changed = @(); $failed = 0
     $root = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
@@ -239,7 +262,11 @@ function Invoke-LBServerUpdateCore {
     $localVer = if (Test-Path $verFile) { (Get-Content $verFile -Raw).Trim() } else { '' }
     $peek = $null; try { $peek = Get-Content $mfFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
     try { Set-Content -Path (Join-Path $sd 'update-status.txt') -Value ((Get-Date -Format 's') + ' feed ok, latest v' + [string]$peek.Version + ', installed v' + $localVer) -Encoding UTF8 } catch { }
-    if ([string]$peek.Version -eq $localVer) { return $null }
+    if ([string]$peek.Version -eq $localVer) {
+        # same version: remember its signed file list once, so the installed files can be checked against it
+        if (-not (Test-Path (Join-Path $sd 'installed-manifest.json'))) { Save-LBInstalledManifest -InstallDir $InstallDir -Manifest $mfFile -Signature $sgFile }
+        return $null
+    }
 
     # تأییدِ امضا با کلیدِ عمومیِ سازنده (هیچ آپدیتِ بدونِ امضای معتبر اعمال نمی‌شود)
     try { if (-not (Get-Command Test-LogBokSignature -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $InstallDir 'LogBok.License.psm1') -DisableNameChecking -Global -ErrorAction Stop } } catch { return $null }
@@ -250,6 +277,16 @@ function Invoke-LBServerUpdateCore {
         return $null
     }
     $remote = ([Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json)
+
+    # v2.1.28: a signed but OLDER package is refused (no downgrade)
+    if (-not (Test-LBVersionNewer -Remote ([string]$remote.Version) -Local $localVer)) {
+        $dgf = Join-Path $sd 'update-downgrade.txt'
+        if (-not (Test-Path $dgf) -or (Get-Item $dgf).LastWriteTime -lt (Get-Date).AddHours(-24)) {
+            Write-LBUpdateEvent 9001 Warning ("LogBok downgrade REFUSED on {0}: the feed offers v{1}, installed v{2} ({3})" -f $env:COMPUTERNAME, $remote.Version, $localVer, $feed)
+            try { Set-Content -Path $dgf -Value ((Get-Date -Format 's') + ' v' + $remote.Version) -Encoding ASCII } catch { }
+        }
+        return $null
+    }
 
     # فقط فایل‌های مجاز (کد + رابطِ وب)؛ هر چیزِ دیگری نادیده گرفته می‌شود
     $allow = '^(LogBok\.[\w.]+\.psm1|Run-[\w-]+\.ps1|Search-Logs\.ps1|compliance-templates\.psd1|Web\\(app\.js|app\.css|index\.html|logo\.svg))$'
@@ -274,7 +311,7 @@ function Invoke-LBServerUpdateCore {
         Write-LBUpdateEvent 9022 Warning "LogBok server update aborted on ${env:COMPUTERNAME}: $failed file(s) failed to fetch/verify (will retry)"
         return $null
     }
-    if (-not $staged.Count) { Set-Content -Path $verFile -Value $remote.Version -Encoding ASCII; return @() }
+    if (-not $staged.Count) { Set-Content -Path $verFile -Value $remote.Version -Encoding ASCII; Save-LBInstalledManifest -InstallDir $InstallDir -Manifest $mfFile -Signature $sgFile; return @() }
 
     # پشتیبان قبل از اعمال | backup
     $bdir = Join-Path $InstallDir ('_Backups\pre-update-{0}-{1}' -f ($remote.Version -replace '[^0-9A-Za-z._\-]', '_'), (Get-Date).ToString('yyyyMMdd-HHmmss'))
@@ -304,10 +341,117 @@ function Invoke-LBServerUpdateCore {
         return $null
     }
     Set-Content -Path $verFile -Value $remote.Version -Encoding ASCII
+    Save-LBInstalledManifest -InstallDir $InstallDir -Manifest $mfFile -Signature $sgFile
+    # phase 1 of the new update key: check the second signature with the just-installed key and report it (diagnostics)
+    try {
+        Import-Module (Join-Path $InstallDir 'LogBok.License.psm1') -DisableNameChecking -Force -Global
+        $s2 = Join-Path $work 'server.sig2'; $st2 = 'no second signature'
+        if (Get-LBFeedToFile -Feed $feed -Rel 'server.sig2' -OutFile $s2) {
+            $k2 = Test-LBUpdateKeySignature -Data $bytes -Signature ([Convert]::FromBase64String(([IO.File]::ReadAllText($s2)).Trim()))
+            $st2 = if ($null -eq $k2) { 'key not known yet' } elseif ($k2) { 'new key OK' } else { 'new key MISMATCH' }
+        }
+        Set-Content -Path (Join-Path $sd 'update-key-status.txt') -Value ((Get-Date -Format 's') + ' v' + $remote.Version + ' ' + $st2) -Encoding ASCII
+    } catch { }
     # آینهٔ بستهٔ ایجنت در dist محلی | mirror the agent (code-only) package for this server's agents
     try { Publish-LBAgentMirror -InstallDir $InstallDir -Feed $feed } catch { }
-    Write-LBUpdateEvent 9024 Information ("LogBok server updated to v{0} on {1}: {2} file(s)" -f $remote.Version, $env:COMPUTERNAME, ($staged | ForEach-Object { $_.name }) -join ',')
+    Write-LBUpdateEvent 9024 Information ("LogBok server updated to v{0} on {1}: {2}" -f $remote.Version, $env:COMPUTERNAME, (@($staged | ForEach-Object { $_.name }) -join ', '))
     return @($staged | ForEach-Object { $_.name })
 }
 
-Export-ModuleMember -Function Get-LogBokUpdateSource, Test-LogBokManifest, Invoke-LogBokSelfUpdate, Invoke-LBServerUpdate, Get-LBFeedToFile, Publish-LBAgentMirror
+# ==========================================================================
+#  v2.1.28: installed-file integrity (server)
+#  The signed file list of the installed version is kept in state\installed-manifest.json(.sig).
+#  Every 10 minutes the watchdog compares the code on disk with it. A changed or missing file is
+#  reported (event 9001 -> alert mail), the changed copy is kept as evidence under
+#  _Backups\tampered-*, and the genuine file is fetched from the feed and put back.
+#  The list is signed with the vendor key, so editing the list does not help an attacker.
+#  Honest limit: someone with full administrator rights on the server can still disable LogBok.
+# ==========================================================================
+function Save-LBInstalledManifest {
+    param([string]$InstallDir, [string]$Manifest, [string]$Signature)
+    try {
+        $sd = Join-Path $InstallDir 'state'
+        $bytes = [IO.File]::ReadAllBytes($Manifest)
+        $sig = [Convert]::FromBase64String(([IO.File]::ReadAllText($Signature)).Trim())
+        if (-not (Get-Command Test-LogBokSignature -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $InstallDir 'LogBok.License.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+        if (-not (Test-LogBokSignature -Data $bytes -Signature $sig)) { return }
+        [IO.File]::WriteAllBytes((Join-Path $sd 'installed-manifest.json'), $bytes)
+        [IO.File]::WriteAllText((Join-Path $sd 'installed-manifest.sig'), [Convert]::ToBase64String($sig))
+    } catch { }
+}
+function Get-LBInstallTamper {
+    # returns $null when it cannot be checked, otherwise the list of files that differ
+    param([string]$InstallDir)
+    $sd = Join-Path $InstallDir 'state'
+    $mf = Join-Path $sd 'installed-manifest.json'; $sg = Join-Path $sd 'installed-manifest.sig'
+    if (-not (Test-Path $mf) -or -not (Test-Path $sg)) { return $null }
+    if (-not (Get-Command Test-LogBokSignature -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $InstallDir 'LogBok.License.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+    $bytes = [IO.File]::ReadAllBytes($mf)
+    $sig = $null; try { $sig = [Convert]::FromBase64String(([IO.File]::ReadAllText($sg)).Trim()) } catch { }
+    if (-not $sig -or -not (Test-LogBokSignature -Data $bytes -Signature $sig)) {
+        return [pscustomobject]@{ Version = ''; BadManifest = $true; Files = @() }
+    }
+    $m = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json
+    # updated by hand with the offline updater: this list belongs to another version, nothing to compare
+    $vf = Join-Path $sd 'server-version.txt'
+    $lv = if (Test-Path $vf) { ([string](Get-Content $vf -Raw)).Trim() } else { '' }
+    if ($lv -ne [string]$m.Version) { return $null }
+    $bad = @()
+    foreach ($p in $m.Files.PSObject.Properties) {
+        $f = Join-Path $InstallDir ([string]$p.Name)
+        if (-not (Test-Path -LiteralPath $f)) { $bad += [pscustomobject]@{ Name = [string]$p.Name; Hash = [string]$p.Value; State = 'missing' }; continue }
+        $h = ''; try { $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256 -ErrorAction Stop).Hash } catch { continue }   # locked right now: next time
+        if ($h -ne [string]$p.Value) { $bad += [pscustomobject]@{ Name = [string]$p.Name; Hash = [string]$p.Value; State = 'changed' } }
+    }
+    return [pscustomobject]@{ Version = [string]$m.Version; BadManifest = $false; Files = $bad }
+}
+function Repair-LBInstall {
+    param([string]$InstallDir, $Config, [switch]$Force)
+    if (Test-Path (Join-Path $InstallDir 'Tools\privatekey.xml')) { return $null }        # the vendor computer edits its own files
+    if (-not (Test-Path (Join-Path $InstallDir 'engine.flag'))) { return $null }          # servers only; agents verify their own package
+    $sd = Join-Path $InstallDir 'state'; $stamp = Join-Path $sd 'last-integrity.txt'
+    if (-not $Force -and (Test-Path $stamp) -and (Get-Item $stamp).LastWriteTime -gt (Get-Date).AddMinutes(-10)) { return $null }
+    # never during an update (same lock as the updater)
+    $mx = $null; $own = $false
+    try { $mx = New-Object System.Threading.Mutex($false, 'Global\LogBokServerUpdate') } catch { $mx = $null }
+    if ($mx) { try { $own = $mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $own = $true } catch { $own = $false }; if (-not $own) { $mx.Dispose(); return $null } }
+    try {
+        $r = Get-LBInstallTamper -InstallDir $InstallDir
+        if ($null -eq $r) { return $null }
+        $fixed = @(); $left = @()
+        if ($r.BadManifest) {
+            Write-LBUpdateEvent 9001 Warning "Tamper on ${env:COMPUTERNAME}: the signed LogBok file list (state\installed-manifest.json) was changed; it is fetched again"
+            Remove-Item (Join-Path $sd 'installed-manifest.json'), (Join-Path $sd 'installed-manifest.sig') -Force -ErrorAction SilentlyContinue
+        }
+        elseif (@($r.Files).Count) {
+            $feed = ''; try { $feed = [string]$Config.Update.ServerFeed } catch { }
+            if (-not $feed) { $feed = 'https://update.bokernet.ir/logbok' }
+            $bdir = Join-Path $InstallDir ('_Backups\tampered-' + (Get-Date).ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture))
+            foreach ($f in $r.Files) {
+                $dst = Join-Path $InstallDir $f.Name; $tmp = "$dst.new"; $ok = $false
+                try {
+                    if ((Get-LBFeedToFile -Feed $feed -Rel $f.Name -OutFile $tmp) -and (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -eq $f.Hash) {
+                        if (Test-Path -LiteralPath $dst) {
+                            $bk = Join-Path $bdir $f.Name; $bp = Split-Path $bk -Parent
+                            if (-not (Test-Path $bp)) { New-Item -ItemType Directory -Path $bp -Force | Out-Null }
+                            Copy-Item -LiteralPath $dst -Destination $bk -Force
+                        }
+                        Move-Item -LiteralPath $tmp -Destination $dst -Force -ErrorAction Stop; $ok = $true
+                    }
+                } catch { }
+                if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+                if ($ok) { $fixed += $f.Name } else { $left += $f.Name }
+            }
+            # one alert per different result, at most once an hour (no mail flood while the feed is unreachable)
+            $msg = "Tamper on ${env:COMPUTERNAME}: LogBok program files differed from the signed v$($r.Version): $((@($r.Files) | ForEach-Object { $_.Name + ' (' + $_.State + ')' }) -join ', '). Restored: $(if ($fixed) { $fixed -join ', ' } else { 'none' }).$(if ($left) { ' Not restored yet: ' + ($left -join ', ') + '.' })$(if (Test-Path $bdir) { ' Changed copies kept in ' + $bdir })"
+            $key = (@($r.Files) | ForEach-Object { $_.Name }) -join ','; $af = Join-Path $sd 'integrity-alert.txt'
+            $same = $false; if (Test-Path $af) { try { $same = (([string](Get-Content $af -Raw)).Trim() -eq $key) -and ((Get-Item $af).LastWriteTime -gt (Get-Date).AddHours(-1)) } catch { } }
+            if ($fixed.Count -or -not $same) { Write-LBUpdateEvent 9001 Warning $msg; try { Set-Content -Path $af -Value $key -Encoding UTF8 } catch { } }
+        }
+        $line = (Get-Date -Format 's') + $(if ($r.BadManifest) { ' file list damaged' } elseif (@($r.Files).Count) { " changed=$(@($r.Files).Count) restored=$($fixed.Count)" } else { " OK v$($r.Version)" })
+        try { Set-Content -Path $stamp -Value $line -Encoding ASCII } catch { }
+        return [pscustomobject]@{ Changed = @($r.Files | ForEach-Object { $_.Name }); Restored = $fixed; Remaining = $left; BadManifest = $r.BadManifest }
+    } finally { if ($mx) { if ($own) { try { $mx.ReleaseMutex() } catch { } }; $mx.Dispose() } }
+}
+
+Export-ModuleMember -Function ConvertTo-LBBuildVersion, Test-LBVersionNewer, Save-LBInstalledManifest, Get-LBInstallTamper, Repair-LBInstall, Get-LogBokUpdateSource, Test-LogBokManifest, Invoke-LogBokSelfUpdate, Invoke-LBServerUpdate, Get-LBFeedToFile, Publish-LBAgentMirror
