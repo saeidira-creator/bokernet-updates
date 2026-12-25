@@ -7,7 +7,7 @@
   "targets": {
     ".NETCoreApp,Version=v8.0": {},
     ".NETCoreApp,Version=v8.0/win-x64": {
-      "BokerNetPreview/0.3.0": {
+      "BokerNetPreview/0.6.0": {
         "dependencies": {
           "Microsoft.Data.SqlClient": "5.2.2",
           "Microsoft.Data.Sqlite": "8.0.11",
@@ -1867,7 +1867,7 @@
     }
   },
   "libraries": {
-    "BokerNetPreview/0.3.0": {
+    "BokerNetPreview/0.6.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
