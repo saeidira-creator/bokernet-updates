@@ -700,28 +700,23 @@ function Invoke-LBScheduledReports {
         $outDir = Join-Path $(if ($Config.Paths.Reports) { [string]$Config.Paths.Reports } else { Join-Path $sd '..\reports' }) 'scheduled'
         if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
         $files = @(); $sum = New-Object Text.StringBuilder; $lang = [string]$s.Lang
-        [void]$sum.Append('<div style="font-family:Tahoma,Segoe UI,sans-serif;direction:' + $(if ($lang -eq 'en') { 'ltr' } else { 'rtl' }) + '">')
-        [void]$sum.Append('<h2 style="margin:0 0 6px">' + [Net.WebUtility]::HtmlEncode([string]$s.Name) + '</h2><p style="color:#666;margin:0 0 12px">' + $from.ToString('yyyy-MM-dd HH:mm', $script:Inv) + ' — ' + $to.ToString('yyyy-MM-dd HH:mm', $script:Inv) + '</p>')
+        $en = ($lang -eq 'en')
+        if (-not (Get-Command New-LBThemePage -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.ReportTheme.psm1') -DisableNameChecking -Global -ErrorAction Stop }
         foreach ($rid in @($s.Reports)) {
             try {
                 $r = Invoke-LBReport -Config $Config -Id $rid -From $from -To $to -HostLike ([string]$s.HostLike) -Max 50000 -Lang $lang
                 $fn = Join-Path $outDir ('{0}-{1}-{2}.csv' -f (Get-Date).ToString('yyyyMMdd-HHmm', $script:Inv), $s.Id, $rid)
                 [IO.File]::WriteAllText($fn, (ConvertTo-LBReportCsv $r), (New-Object Text.UTF8Encoding($true)))
                 $files += $fn
-                [void]$sum.Append('<h3 style="margin:16px 0 4px">' + [Net.WebUtility]::HtmlEncode([string]$r.title) + ' — ' + $r.total + '</h3>')
-                if ($r.rows.Count) {
-                    [void]$sum.Append('<table style="border-collapse:collapse;font-size:12px"><tr>')
-                    foreach ($c in $r.columns) { [void]$sum.Append('<th style="border:1px solid #ccc;padding:3px 6px;background:#f3f3f3">' + [Net.WebUtility]::HtmlEncode([string]$c.t) + '</th>') }
-                    [void]$sum.Append('</tr>')
-                    foreach ($row in @($r.rows | Select-Object -First 15)) { [void]$sum.Append('<tr>'); foreach ($v in $row) { [void]$sum.Append('<td style="border:1px solid #ddd;padding:3px 6px">' + [Net.WebUtility]::HtmlEncode([string]$v) + '</td>') }; [void]$sum.Append('</tr>') }
-                    [void]$sum.Append('</table>')
-                    if ($r.total -gt 15) { [void]$sum.Append('<p style="color:#666">' + $(if ($lang -eq 'en') { 'Full list in the attached CSV.' } else { 'فهرستِ کامل در فایلِ CSVِ پیوست.' }) + '</p>') }
-                }
+                $cr = @(); foreach ($row in @($r.rows | Select-Object -First 15)) { $cr += , @($row | ForEach-Object { "<span dir='auto'>" + [Net.WebUtility]::HtmlEncode([string]$_) + '</span>' }) }
+                $tb = New-LBThemeTable -En:$en -Size 12 -Head @($r.columns | ForEach-Object { [string]$_.t }) -Rows $cr
+                if ($r.total -gt 15) { $tb += "<p style='color:#6B7690;font-size:12px;margin:8px 0 0'>" + $(if ($en) { 'Full list in the attached CSV.' } else { 'فهرست کامل در فایل CSV پیوست.' }) + '</p>' }
+                [void]$sum.Append((New-LBThemeCard -En:$en -Icon 'list' -Title ([string]$r.title) -Side (New-LBThemePill ([string]$r.total) 'info') -Body $tb) + (New-LBThemeGap))
             } catch { [void]$sum.Append('<p style="color:#b00">' + [Net.WebUtility]::HtmlEncode("$rid : $($_.Exception.Message)") + '</p>') }
         }
-        [void]$sum.Append('</div>')
+        $page = New-LBThemePage -En:$en -Title @([string]$s.Name) -Subtitle $(if ($en) { 'Scheduled report' } else { 'گزارش زمان‌بندی‌شده' }) -Meta @(@{ icon = 'cal'; v = $from.ToString('yyyy-MM-dd HH:mm', $script:Inv); l = $(if ($en) { 'From' } else { 'از' }) }, @{ icon = 'cal'; v = $to.ToString('yyyy-MM-dd HH:mm', $script:Inv); l = $(if ($en) { 'To' } else { 'تا' }) }, @{ icon = 'srv'; v = [string]$env:COMPUTERNAME; l = $(if ($en) { 'Report server' } else { 'سرور گزارش' }) }) -Body $sum.ToString()
         $res = 'ok'
-        try { Send-LogBokMail -Subject ([string]$s.Name) -Body $sum.ToString() -Html -Attachments $files -To @($s.Recipients) -Config $Config } catch { $res = 'mail: ' + $_.Exception.Message }
+        try { Send-LogBokMail -Subject ([string]$s.Name) -Body $page -Html -Attachments $files -To @($s.Recipients) -Config $Config } catch { $res = 'mail: ' + $_.Exception.Message }
         $s.LastRun = (Get-Date).ToString('o', $script:Inv); $s.LastResult = $res; $changed = $true
         $sent += [ordered]@{ id = [string]$s.Id; name = [string]$s.Name; files = $files.Count; result = $res }
     }
