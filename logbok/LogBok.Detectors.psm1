@@ -136,7 +136,7 @@ function Invoke-DetectFirewall {
                 $off = ($val -match 'Disable|Off|No|غیرفعال') -or ($e.Message -match 'Disable|Off|غیرفعال')
                 $sev = if ($off) { 'Critical' } else { 'Warning' }
                 $f += New-Finding -Category 'Firewall' -Severity $sev -Machine $e.MachineName -Time $e.TimeCreated `
-                    -Title ("تغییر تنظیمات فایروال ویندوز" + $(if($off){" (خاموش شد)"}) + " | Windows Firewall setting changed" + $(if($off){" (turned off)"})) `
+                    -Title ("تغییر تنظیمات فایروال ویندوز" + $(if($off){" - خاموش شد"}) + " | Windows Firewall setting changed" + $(if($off){" (turned off)"})) `
                     -Details ("سیستم: {0} | نوع: {1} | مقدار: {2} | {3}" -f $e.MachineName,$type,$val,(Get-EvtMessage $e)) `
                     -Key ("FW|{0}|{1}" -f $e.MachineName,$type)
             }
@@ -1132,7 +1132,7 @@ function Invoke-DetectProcesses {
                             if (-not (Get-Command Add-LBAgentAction -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.Endpoint.psm1') -DisableNameChecking -Global -ErrorAction Stop }
                             [void](Add-LBAgentAction -StateDir $sd -Hosts @($hostN) -Type 'kill-pid' -Arguments @{ pid = [int]$p.p; tree = $true } -By 'LogBok (auto)')
                             if ($x) { [void](Add-LBAgentAction -StateDir $sd -Hosts @($hostN) -Type 'quarantine-file' -Arguments @{ path = $x } -By 'LogBok (auto)') }
-                            $resp = "`nپاسخِ خودکار | automatic response: توقفِ درختِ پردازه و قرنطینه فایل | process tree stopped and file quarantined"
+                            $resp = "`nپاسخ خودکار: برنامه و زیرمجموعه‌هایش متوقف و فایل قرنطینه شد | Automatic response - process tree stopped and file quarantined"
                         } catch { $resp = "`nپاسخِ خودکار ناموفق | automatic response failed: $($_.Exception.Message)" }
                     }
                     $f += New-Finding -Category 'Malware' -Severity 'Critical' -Machine $hostN -Time $now `
