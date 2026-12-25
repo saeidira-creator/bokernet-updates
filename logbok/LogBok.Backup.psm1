@@ -128,8 +128,9 @@ function Invoke-LBAutoBackup {
             try {
                 $cfgM = Get-LogBokConfig -Path (Join-Path $InstallDir 'config.psd1')
                 $to = @(@($bk['EmailTo']) | Where-Object { $_ } | ForEach-Object { [string]$_ }); if (-not $to.Count) { $to = @($cfgM.Mail.To) }
-                $sub = ("LogBok agent backup - {0} - {1}" -f $env:COMPUTERNAME, (Get-Date).ToString('yyyy-MM-dd HH:mm', $script:Inv))
-                $bodyM = ("<p>LogBok daily agent-identity backup from <b>{0}</b>.</p><p>Agents: {1} &middot; Saved accounts: {2} &middot; File: {3}</p><p>The attachment is encrypted; it opens only with the backup passphrase set in the console. Keep it with your other server backups.</p><p dir='rtl'>پشتیبانِ روزانهٔ هویتِ ایجنت‌های لاگ‌بوک از سرورِ {0}. فایل رمزگذاری‌شده است و فقط با عبارتِ عبورِ تنظیم‌شده در کنسول باز می‌شود.</p>" -f $env:COMPUTERNAME, $r.Agents, $r.Creds, [IO.Path]::GetFileName($f))
+                $sub = ("پشتیبان ایجنت‌های لاگ‌بوک - {0} - {1} | LogBok agent backup - {0} - {1}" -f $env:COMPUTERNAME, (Get-Date).ToString('yyyy-MM-dd HH:mm', $script:Inv))
+                $bodyM = if ([string]$cfgM.Language -eq 'en') { "<p>LogBok daily agent backup from <b>{0}</b>.</p><p>Agents: {1}, saved accounts: {2}, file: {3}</p><p>The attachment is encrypted; it opens only with the backup passphrase set in the console. Keep it with your other server backups.</p>" } else { "<p dir='rtl'>پشتیبان روزانه ایجنت‌های لاگ‌بوک از سرور <b>{0}</b>.</p><p dir='rtl'>ایجنت‌ها: {1}، حساب‌های ذخیره‌شده: {2}، فایل: <span dir='ltr'>{3}</span></p><p dir='rtl'>فایل پیوست رمزگذاری‌شده است و فقط با عبارت عبور تنظیم‌شده در کنسول باز می‌شود. آن را کنار بقیه پشتیبان‌های سرور نگه دارید.</p>" }
+                $bodyM = $bodyM -f $env:COMPUTERNAME, $r.Agents, $r.Creds, [IO.Path]::GetFileName($f)
                 Send-LogBokMail -Subject $sub -Body $bodyM -Html -Attachments @($f) -To $to -Config $cfgM
                 [void](Set-LBSetting -Path 'Backup.LastMail' -Value (Get-Date).ToString('o', $script:Inv) -StateDir $StateDir); [void](Set-LBSetting -Path 'Backup.LastMailError' -Value '' -StateDir $StateDir)
                 $mailNote = (", mailed to {0}" -f ($to -join ', '))
