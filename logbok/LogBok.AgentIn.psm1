@@ -149,9 +149,17 @@ function Save-LBPushBatch {
     param([Parameter(Mandatory)][string]$StateDir, [Parameter(Mandatory)][string]$HostName, [object[]]$Events, [string]$Ip, [string]$Version, $Perf)
     $byFile = @{}
     $n = 0
+    # v2.1.29: an event sent again in a new request (the answer to the first one was lost) is not stored twice
+    if (-not $script:LBSeenRec) { $script:LBSeenRec = @{} }
+    $new = New-Object System.Collections.Generic.List[string]
     foreach ($e in @($Events)) {
         if (-not $e -or -not $e.l) { continue }
         $t = $null; try { $t = [datetime]::Parse([string]$e.t, $script:Inv, [Globalization.DateTimeStyles]::RoundtripKind) } catch { continue }
+        if ([long]$e.r -gt 0) {
+            $rk = $HostName + '|' + [string]$e.l; $rv = [string]$e.r + '|' + [string]$e.t
+            if ($script:LBSeenRec[$rk] -and $script:LBSeenRec[$rk].Contains($rv)) { continue }
+            $new.Add($rk + '>' + $rv)
+        }
         $dir = Get-LBPushLogDir -StateDir $StateDir -HostName $HostName -LogName ([string]$e.l)
         $f = Join-Path $dir ($t.ToLocalTime().ToString('yyyyMMddHH', $script:Inv) + '.ndjson')
         $o = [ordered]@{ l = [string]$e.l; i = [int]$e.i; t = [string]$e.t; r = [long]$e.r; p = [string]$e.p; v = [string]$e.v; m = [string]$e.m
@@ -168,6 +176,12 @@ function Save-LBPushBatch {
             try { $fs = New-Object IO.FileStream($f, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::Read); try { $fs.Write($tb, 0, $tb.Length) } finally { $fs.Dispose() }; break }
             catch [IO.IOException] { if ($att -ge 10) { throw }; Start-Sleep -Milliseconds (100 * $att) }
         }
+    }
+    # remembered only after the files were written
+    foreach ($x in $new) {
+        $q = $x.IndexOf('>'); $rk = $x.Substring(0, $q)
+        if (-not $script:LBSeenRec[$rk] -or $script:LBSeenRec[$rk].Count -gt 20000) { $script:LBSeenRec[$rk] = New-Object 'System.Collections.Generic.HashSet[string]' }
+        [void]$script:LBSeenRec[$rk].Add($x.Substring($q + 1))
     }
     $hd = Get-LBPushDir -StateDir $StateDir -HostName $HostName
     if (-not (Test-Path $hd)) { New-Item -ItemType Directory -Path $hd -Force | Out-Null }
@@ -353,9 +367,14 @@ function Invoke-LBInRequest {
     # arrive out of order. Refuse only an exact repeat of a recently seen request (within the 15-min skew window).
     if (-not $script:LBSeenSig) { $script:LBSeenSig = @{} }
     $sk = $hn + '|' + $sig
-    if ($script:LBSeenSig.ContainsKey($sk)) { Send-LBInReply -Ctx $Ctx -Status 409 -Obj @{ error = 'replay' }; return }
+    # v2.1.29: an agent that waited too long repeats the SAME request on the server's next address. If the first one was stored,
+    # the answer is simply "already received" (nothing is processed or returned twice); if it failed, it is processed now.
+    if ($script:LBSeenSig.ContainsKey($sk)) {
+        if ($path -ne '/ingest') { Send-LBInReply -Ctx $Ctx -Status 409 -Obj @{ error = 'replay' }; return }
+        if ($script:LBSeenOk -and $script:LBSeenOk.ContainsKey($sk)) { Send-LBInReply -Ctx $Ctx -Status 200 -Obj @{ ok = $true; stored = 0; repeated = $true }; return }
+    }
     $script:LBSeenSig[$sk] = Get-Date
-    if ($script:LBSeenSig.Count -gt 5000) { $cut = (Get-Date).AddMinutes(-20); foreach ($kk in @($script:LBSeenSig.Keys)) { if ($script:LBSeenSig[$kk] -lt $cut) { $script:LBSeenSig.Remove($kk) } } }
+    if ($script:LBSeenSig.Count -gt 5000) { $cut = (Get-Date).AddMinutes(-20); foreach ($kk in @($script:LBSeenSig.Keys)) { if ($script:LBSeenSig[$kk] -lt $cut) { $script:LBSeenSig.Remove($kk); if ($script:LBSeenOk) { $script:LBSeenOk.Remove($kk) } } } }
     if (-not $lastTs -or $tsd.ToUniversalTime() -gt $lastTs.ToUniversalTime()) { $r.LastTs = $tsd.ToUniversalTime().ToString('o', $script:Inv); $keys[$hn] = $r; Save-LBAgentKeys -StateDir $StateDir -Keys $keys }
     if ($path -eq '/update') {
         # کدِ تازهٔ ایجنت، رمزگذاری‌شده با کلیدِ همان سیستم و امضاشده | new agent code, encrypted + signed for this agent
@@ -379,6 +398,7 @@ function Invoke-LBInRequest {
     if ($b.fe) { try { $k2 = 'fe|' + $hn + '|' + [string]$b.fe; if (-not $script:RejLog) { $script:RejLog = @{} }; if (-not $script:RejLog[$k2] -or (Get-Date) -gt $script:RejLog[$k2].AddHours(1)) { $script:RejLog[$k2] = Get-Date; Write-LogBokLog -Message ("ایجنتِ {0} رویدادها را نتوانست بفرستد | agent {0} could not send events: {1}" -f $hn, [string]$b.fe) -Level WARN } } catch { } }
     $ver = [string]$b.v
     $n = Save-LBPushBatch -StateDir $StateDir -HostName $hn -Events @($b.e) -Ip $ip -Version $ver -Perf $b.perf
+    if (-not $script:LBSeenOk) { $script:LBSeenOk = @{} }; $script:LBSeenOk[$sk] = $true
     try { Register-LBPushAgent -StateDir $StateDir -InstallDir $InstallDir -HostName $hn -Ip $ip -Version $ver } catch { }
     $reply = @{ ok = $true; stored = $n }
     if ($b.ctl -and (Get-Command Get-LBAgentDirectives -ErrorAction SilentlyContinue)) {
@@ -407,11 +427,16 @@ function Start-LBAgentInServer {
         while ($l.IsListening) {
             $ctx = $null
             try { $ctx = $l.GetContext() } catch { break }
+            $t0 = Get-Date; $script:LBCurHost = ''; $script:LBCurPath = ''
             try { Invoke-LBInRequest -Ctx $ctx -StateDir $StateDir -InstallDir $InstallDir } catch {
                 $em = [string]$_.Exception.Message
                 try { $k5 = 'err|' + $em; if (-not $script:RejLog) { $script:RejLog = @{} }; if (-not $script:RejLog[$k5] -or (Get-Date) -gt $script:RejLog[$k5].AddHours(1)) { $script:RejLog[$k5] = Get-Date; Write-LogBokLog -Message ("خطای سرورِ ایجنت | agent server error on {0}: {1}" -f [string]$ctx.Request.Url.AbsolutePath, $em) -Level WARN } } catch { }
                 try { Send-LBInReply -Ctx $ctx -Status 500 -Obj @{ error = 'server error' } } catch { }
             }
+            # one slow request makes every other agent wait: name it in the log (once an hour per computer)
+            $sec = ((Get-Date) - $t0).TotalSeconds
+            if ($sec -ge 8) { try { $k6 = 'slow|' + $script:LBCurHost; if (-not $script:RejLog) { $script:RejLog = @{} }; if (-not $script:RejLog[$k6] -or (Get-Date) -gt $script:RejLog[$k6].AddHours(1)) { $script:RejLog[$k6] = Get-Date
+                Write-LogBokLog -Message ("پاسخ به ایجنت {0} کند بود: {1} ثانیه، {3} کیلوبایت | slow answer to agent {0}: {1} s, {2}, {3} KB" -f $script:LBCurHost, [int]$sec, $script:LBCurPath, [int]([math]::Max(0, $ctx.Request.ContentLength64) / 1KB)) -Level WARN } } catch { } }
             if ((Get-Date) -gt $lastPrune.AddHours(6)) { Clear-LBPushOld -StateDir $StateDir; $lastPrune = Get-Date }
             $n++; if ($MaxRequests -gt 0 -and $n -ge $MaxRequests) { break }
         }
