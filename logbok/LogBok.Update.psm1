@@ -426,6 +426,17 @@ function Repair-LBInstall {
         $r = Get-LBInstallTamper -InstallDir $InstallDir
         if ($null -eq $r) { return $null }
         $fixed = @(); $left = @()
+        $gone = @($r.Files | Where-Object { $_.Name -eq 'LogBok.exe' -and $_.State -eq 'missing' })
+        if ($gone.Count) {
+            $r.Files = @($r.Files | Where-Object { $_.Name -ne 'LogBok.exe' }); $gs = Join-Path $sd 'engine-fetch.txt'
+            if (-not (Test-Path $gs) -or (Get-Item $gs).LastWriteTime -lt (Get-Date).AddHours(-6)) {
+                try { Set-Content -Path $gs -Value (Get-Date -Format 's') -Encoding ASCII } catch { }
+                $feed = ''; try { $feed = [string]$Config.Update.ServerFeed } catch { }; if (-not $feed) { $feed = 'https://update.bokernet.ir/logbok' }
+                $gd = Join-Path $InstallDir 'LogBok.exe'
+                try { if ((Get-LBFeedToFile -Feed $feed -Rel 'LogBok.exe' -OutFile "$gd.new") -and (Get-FileHash -LiteralPath "$gd.new" -Algorithm SHA256).Hash -eq $gone[0].Hash) { Move-Item -LiteralPath "$gd.new" -Destination $gd -Force -ErrorAction Stop } } catch { }
+                if (Test-Path -LiteralPath "$gd.new") { Remove-Item -LiteralPath "$gd.new" -Force -ErrorAction SilentlyContinue }
+            }
+        }
         if ($r.BadManifest) {
             Write-LBUpdateEvent 9001 Warning "Tamper on ${env:COMPUTERNAME}: the signed LogBok file list (state\installed-manifest.json) was changed; it is fetched again"
             Remove-Item (Join-Path $sd 'installed-manifest.json'), (Join-Path $sd 'installed-manifest.sig') -Force -ErrorAction SilentlyContinue
@@ -443,6 +454,7 @@ function Repair-LBInstall {
                             if (-not (Test-Path $bp)) { New-Item -ItemType Directory -Path $bp -Force | Out-Null }
                             Copy-Item -LiteralPath $dst -Destination $bk -Force
                         }
+                        if ($f.Name -like '*.exe' -and (Test-Path -LiteralPath $dst)) { Move-Item -LiteralPath $dst -Destination "$dst.$((Get-Date).Ticks).old" -Force -ErrorAction Stop }      # it may be running
                         Move-Item -LiteralPath $tmp -Destination $dst -Force -ErrorAction Stop; $ok = $true
                     }
                 } catch { }
