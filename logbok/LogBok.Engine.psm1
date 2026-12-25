@@ -159,19 +159,30 @@ function Update-LBEngine {
     }
     Update-LBEngineJobs -State $s -Info $info -Enabled @($cat | Where-Object { Test-LBJobEnabled $Config $_.Name } | ForEach-Object { $_.Name })
     Save-LBEngineState $InstallDir $s
+    # change over at most ONE job per pass so the switch never becomes a CPU/IO burst that starves
+    # the single-threaded agent intake (that burst is what timed a batch of agents out at a step change).
+    # Ordinary jobs first; the always-on jobs (restarting the listener) are the most disruptive, so they
+    # go last and never share a pass with anything else. The rest follow on the next 2-minute passes.
     $chg = @()
-    foreach ($j in $cat) {
+    $pending = foreach ($j in $cat) {
         $t = $tasks[$j.Name]; if (-not $t) { continue }
         $a = @($t.Actions)[0]; $w = Get-LBJobCommand -Job $j -InstallDir $InstallDir; $isExe = ([string]$a.Execute -like '*LogBok.exe*')
         if ($isExe -eq ($w.Mode -eq 'exe')) { continue }
         # a task of another account would need its password: such a task keeps its script
         if ([string]$t.Principal.UserId -notin 'S-1-5-18', 'SYSTEM', 'NT AUTHORITY\SYSTEM') { continue }
+        [pscustomobject]@{ Job = $j; Task = $t; Cmd = $w; Always = ($script:AlwaysOn -contains $j.Name) }
+    }
+    $pick = @($pending | Sort-Object { [int]$_.Always }) | Select-Object -First 1
+    if ($pick) {
+        $j = $pick.Job; $w = $pick.Cmd
         try {
-            if ($script:AlwaysOn -contains $j.Name) { Stop-ScheduledTask -TaskName $j.Task -TaskPath '\LogBok\' -ErrorAction SilentlyContinue }
+            if ($pick.Always) { Stop-ScheduledTask -TaskName $j.Task -TaskPath '\LogBok\' -ErrorAction SilentlyContinue }
             [void](Set-ScheduledTask -TaskName $j.Task -TaskPath '\LogBok\' -Action (New-ScheduledTaskAction -Execute $w.Exe -Argument $w.Arg -WorkingDirectory $InstallDir) -ErrorAction Stop)
-            if ($script:AlwaysOn -contains $j.Name) { Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName $j.Task -TaskPath '\LogBok\' -ErrorAction SilentlyContinue }
+            if ($pick.Always) { Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName $j.Task -TaskPath '\LogBok\' -ErrorAction SilentlyContinue }
             $chg += "$($j.Name)=$($w.Mode)"
         } catch { $chg += "$($j.Name)=FAILED $($_.Exception.Message)" }
+        $more = @($pending).Count - 1
+        if ($more -gt 0) { $chg += "+$more more next pass" }
     }
     return $chg
 }
