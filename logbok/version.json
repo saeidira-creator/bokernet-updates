@@ -1,7 +1,7 @@
 {
-    "Version":  "2.1.33",
-    "Published":  "2026-12-25T18:42:12",
-    "Notes":  "Compiled program on servers (step by step, with way back and antivirus notice), much faster 2-minute check",
+    "Version":  "2.1.34",
+    "Published":  "2026-12-25T20:49:04",
+    "Notes":  "engine step change-over throttled to one job per pass (fixes the agent intake time-out burst at a step change); no other change",
     "Files":  {
                   "compliance-templates.psd1":  "E12CF79AFA3BD0BB34BD9B23D6ED45B9F6AA03ABA95DD5A775F5A8F268DE10A6",
                   "LogBok.AdminWatch.psm1":  "3FB84348E845E87CFE1960A4622929FB665D8869561F77996E74AFE5F37AA8DF",
@@ -26,7 +26,7 @@
                   "LogBok.Detectors.psm1":  "1DBB8797E2AA257381D89911613A3DC28B27CD45CAA13A374095EEC727068E73",
                   "LogBok.Diag.psm1":  "AB496DD27AA0A71479FFD81D112C761BD9C64A32E5A1A58CD6C10EB0C00C9306",
                   "LogBok.Endpoint.psm1":  "58A891939EA2CA70BB1B7704A5BB49BCBC610A1906DB031A4DCAE7822EFE1611",
-                  "LogBok.Engine.psm1":  "03B471A4B5119D5D33231D04A56BDBA744654B5E72BEAA0266385AE2C265D0E6",
+                  "LogBok.Engine.psm1":  "D3A927D897904BC9A1A6D2944B408B21BE73DB0ED71BB4FF5A366F489AF5424D",
                   "LogBok.FIM.psm1":  "084875EA33BE77DA9C85FF5F6A27EE296F04B3C99B683A2BCBA775690A763E83",
                   "LogBok.Findings.psm1":  "778A145EE1A8A874BA1AE517EF8FFD923D0BF15ACD1C37BB95FD75E873A8FD54",
                   "LogBok.Firewall.psm1":  "8C1E3DC59830E2D08F3135F2F0BB3819A794EA3BB62A026DEDE51162D0C95C4D",
