@@ -19,6 +19,8 @@ Add-Type -AssemblyName System.Web -ErrorAction SilentlyContinue
 function Enc($s){ if($null -eq $s){return ''}; return [System.Net.WebUtility]::HtmlEncode([string]$s) }
 
 $cfg = Get-LogBokConfig
+$isEn = ([string]$cfg.Language -eq 'en')
+function L($fa, $en) { if ($isEn) { $en } else { $fa } }
 if (-not $From) { $From = (Get-Date).AddDays(-$Days) }
 if (-not $To)   { $To   = (Get-Date) }
 
@@ -30,30 +32,30 @@ if ($Query) {
     $res = @(Search-LBArchive @p)
 }
 
-Write-Host ("{0} رکورد یافت شد | {0} records" -f $res.Count) -ForegroundColor Green
+Write-Host ((L "{0} رکورد پیدا شد" "{0} record(s) found") -f $res.Count) -ForegroundColor Green
 $res | Select-Object -First 25 t,host,id,user,ip,msg | Format-Table -Auto | Out-Host
 
 $rows=''
 foreach($r in $res){ $rows += "<tr><td class='mut' style='white-space:nowrap'>$(Enc $r.t)</td><td>$(Enc $r.host)</td><td class='mut'>$(Enc $r.log)</td><td>$($r.id)</td><td>$(Enc $r.user)</td><td>$(Enc $r.ip)</td><td>$(Enc $r.msg)</td></tr>" }
 $brass='#C9A24B'
 $html=@"
-<!DOCTYPE html><html dir="rtl" lang="fa"><head><meta charset="utf-8"><title>LogBok — جست‌وجوی لاگ</title>
+<!DOCTYPE html><html dir="$(L 'rtl' 'ltr')" lang="$(L 'fa' 'en')"><head><meta charset="utf-8"><title>$(L 'لاگ‌بوک: جست‌وجوی لاگ' 'LogBok log search')</title>
 <style>
- body{font-family:Vazirmatn,'Segoe UI',Tahoma,sans-serif;direction:rtl;background:#0E2529;color:#EAF0EE;margin:0;padding:20px}
+ body{font-family:Vazirmatn,'Segoe UI',Tahoma,sans-serif;direction:$(L 'rtl' 'ltr');background:#0E2529;color:#EAF0EE;margin:0;padding:20px}
  h1{font-size:17px;font-weight:600;border-bottom:1px solid #27484E;padding-bottom:10px}
  .q{color:#9FB3B0;font-size:12px;margin-bottom:12px}
  table{width:100%;border-collapse:collapse;font-size:12px}
- th,td{text-align:right;padding:6px 8px;border-bottom:1px solid #1E3A3F;vertical-align:top}
+ th,td{text-align:$(L 'right' 'left');padding:6px 8px;border-bottom:1px solid #1E3A3F;vertical-align:top}
  th{color:#9FB3B0;font-weight:500} td:last-child{max-width:460px;white-space:pre-wrap;word-break:break-word}
  .mut{color:#9FB3B0}
 </style></head><body>
-<h1>LogBok — نتیجهٔ جست‌وجوی لاگ ($($res.Count) رکورد)</h1>
-<div class="q">بازه: $($From.ToString('yyyy-MM-dd HH:mm')) تا $($To.ToString('yyyy-MM-dd HH:mm')) · فیلترها: سیستم=$(Enc $Computer) کاربر=$(Enc $User) EventID=$EventId متن=$(Enc $Text)</div>
-<table><thead><tr><th>زمان</th><th>سیستم</th><th>لاگ</th><th>ID</th><th>کاربر</th><th>IP</th><th>پیام</th></tr></thead><tbody>$rows</tbody></table>
+<h1>$(L "نتیجه جست‌وجوی لاگ ($($res.Count) رکورد)" "Log search result ($($res.Count) records)")</h1>
+<div class="q">$(L 'بازه' 'Range'): $($From.ToString('yyyy-MM-dd HH:mm')) $(L 'تا' 'to') $($To.ToString('yyyy-MM-dd HH:mm')) · $(L 'فیلترها: سیستم' 'Filters: computer')=$(Enc $Computer) $(L 'کاربر' 'user')=$(Enc $User) $(L 'شناسه رویداد' 'EventID')=$EventId $(L 'متن' 'text')=$(Enc $Text)</div>
+<table><thead><tr><th>$(L 'زمان' 'Time')</th><th>$(L 'سیستم' 'Computer')</th><th>$(L 'لاگ' 'Log')</th><th>$(L 'شناسه' 'ID')</th><th>$(L 'کاربر' 'User')</th><th>IP</th><th>$(L 'پیام' 'Message')</th></tr></thead><tbody>$rows</tbody></table>
 </body></html>
 "@
 if (-not (Test-Path $cfg.Paths.Reports)) { New-Item -ItemType Directory -Path $cfg.Paths.Reports -Force | Out-Null }
 $out = Join-Path $cfg.Paths.Reports ("Search_{0}.html" -f (Get-Date).ToString('yyyy-MM-dd_HH-mm-ss',[Globalization.CultureInfo]::InvariantCulture))
 $html | Set-Content -Path $out -Encoding UTF8
-Write-Host "خروجی HTML: $out" -ForegroundColor Cyan
+Write-Host "$(L 'خروجی' 'HTML output'): $out" -ForegroundColor Cyan
 if (-not $NoOpen) { try { Start-Process $out } catch {} }
