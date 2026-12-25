@@ -745,6 +745,30 @@
     en: { viewAll: 'View all', rkApps: 'Applications', rkData: 'Data', stActive: 'Active', ovOtherRep: 'Other reports', orFailed: 'Failed sign-ins', orMalware: 'Malware & antivirus', orAdChg: 'AD & GPO changes', orBlocked: 'Blocked IPs', orSessions: 'Live sessions', orAll: 'All reports', dcComputer: 'Computer', myAccount: 'My account', refreshNow: 'Refresh this page' }
   };
   for (var L22 in D22) { for (var k22 in D22[L22]) { D[L22][k22] = D22[L22][k22]; } }
+  // v2.1.31: management page, one-click response, administrator habits, two-person approval, action log
+  var D31 = {
+    fa: {
+      manage: 'نمای مدیریتی', mgLead: 'وضعیت امنیت، روند خطر و کارهای باز در یک نگاه', mgScore: 'امتیاز امنیت', mgHow: 'امتیاز از چه ساخته شده', mgGood: 'خوب', mgFair: 'نیازمند توجه', mgBad: 'ضعیف',
+      mg_threat: 'رخدادهای باز', mg_cover: 'سیستم‌های در ارتباط', mg_harden: 'تنظیمات امن سیستم‌ها', mg_patch: 'به‌روزرسانی امنیتی', mgNoData: 'داده ندارد', mgPartial: 'بخش بدون داده در امتیاز حساب نشده است.',
+      mgTrend: 'روند ۳۰ روز', mgTrendSub: 'تعداد یافته‌ها در هر روز', mgWeekUp: 'بحرانی‌های این هفته بیشتر از هفته قبل است', mgWeekDown: 'بحرانی‌های این هفته کمتر از هفته قبل است', mgWeekSame: 'بحرانی‌های این هفته برابر هفته قبل است', mgThis: 'این هفته', mgPrev: 'هفته قبل',
+      mgWork: 'کارهای باز', mgNoWork: 'کار بازی نیست', mgSign: 'ورودها در ۷ روز', mg_breach: 'احتمال نفوذ', mg_attack: 'حمله حدس رمز', mg_stale: 'رمز قدیمی ذخیره‌شده', mg_user: 'اشتباه کاربر', mg_admin: 'ورود غیرعادی مدیر', mgRisk: 'پرخطرترین‌ها', mgNoRisk: 'مورد پرخطری نیست', mgAt: 'زمان محاسبه', rkuser: 'کاربر', rkhost: 'سیستم', rkip: 'نشانی',
+      rsTitle: 'پاسخ به این یافته', rsLead: 'کارهای پیشنهادی از قبل انتخاب شده‌اند. تا دکمه را نزنید کاری انجام نمی‌شود.', rsNoRec: 'برای این یافته کار فوری پیشنهاد نمی‌شود. در صورت نیاز خودتان انتخاب کنید.', rsGo: 'انجام کارهای انتخاب‌شده', rsSure: 'این کارها انجام شود؟', rsNone: 'هیچ کاری انتخاب نشده است', rsWait: 'در انتظار ایجنت', rsDone: 'انجام شد', rsFail: 'انجام نشد', rsOther: 'کارهای تکی',
+      awTitle: 'رفتار ورود مدیران', awLead: 'لاگ‌بوک یاد می‌گیرد هر حساب مدیریتی از کدام سیستم‌ها و در چه ساعت‌هایی وارد می‌شود و ورود متفاوت را هشدار می‌دهد.', awOn: 'فعال باشد', awDays: 'روزهای یادگیری', awUser: 'حساب مدیر', awFrom: 'سیستم‌های همیشگی', awHours: 'ساعت‌های همیشگی', awLast: 'آخرین ورود', awState: 'وضعیت', awReady: 'یاد گرفته شد', awLearn: 'در حال یادگیری', awLeft: '{n} روز مانده', awNone: 'هنوز ورودی از مدیران دیده نشده است',
+      approvals: 'تاییدها و گزارش کارها', apTitle: 'تایید دونفره', apLead: 'کارهای حساس مثل حذف ایجنت، حذف سیستم، نصب گروهی و تغییر کاربران کنسول، بعد از تایید یک مدیر دیگر انجام می‌شوند. کارهای فوری مثل بستن نشانی، جدا کردن سیستم و غیرفعال کردن حساب معطل نمی‌مانند.', apOn: 'روشن است', apOff: 'خاموش است', apTurnOn: 'روشن کردن', apTurnOff: 'خاموش کردن', apNeed2: 'برای روشن کردن، دو کاربر مدیر فعال لازم است. تعداد فعلی: {n}', apAddUser: 'ساخت مدیر دوم', apOffAsk: 'خاموش کردن هم باید به تایید مدیر دوم برسد. ادامه می‌دهید؟', apReq: 'درخواست‌ها', apWhat: 'کار', apBy: 'درخواست‌کننده', apWhen: 'زمان', apState: 'وضعیت', apNone: 'درخواستی نیست', apYes: 'تایید و انجام', apNo: 'رد', apCancel: 'لغو', apSure: 'این کار انجام شود؟',
+      ap_pending: 'منتظر تایید', ap_approved: 'تایید شد', ap_rejected: 'رد شد', ap_cancelled: 'لغو شد', ap_expired: 'مهلت تمام شد', apWaitOther: 'منتظر مدیر دیگر', auTitle: 'گزارش کارهای کنسول', auLead: 'هر کاری که در کنسول انجام شده، با نام و زمان. هر خط به خط قبل زنجیر شده تا دستکاری معلوم شود.', auOk: 'زنجیره گزارش سالم است', auBad: 'گزارش دستکاری شده یا خراب است. جای شکست: ', auNone: 'هنوز کاری ثبت نشده است'
+    },
+    en: {
+      manage: 'Management view', mgLead: 'Security state, risk trend and open work at a glance', mgScore: 'Security score', mgHow: 'What the score is made of', mgGood: 'Good', mgFair: 'Needs attention', mgBad: 'Weak',
+      mg_threat: 'Open incidents', mg_cover: 'Computers in contact', mg_harden: 'Secure settings', mg_patch: 'Security updates', mgNoData: 'no data', mgPartial: 'A part without data is not counted in the score.',
+      mgTrend: '30-day trend', mgTrendSub: 'Findings per day', mgWeekUp: 'More critical findings than last week', mgWeekDown: 'Fewer critical findings than last week', mgWeekSame: 'Same number of critical findings as last week', mgThis: 'This week', mgPrev: 'Last week',
+      mgWork: 'Open work', mgNoWork: 'No open work', mgSign: 'Sign-ins in 7 days', mg_breach: 'Possible break-in', mg_attack: 'Password guessing', mg_stale: 'Old saved password', mg_user: 'User mistake', mg_admin: 'Unusual administrator sign-in', mgRisk: 'Highest risk', mgNoRisk: 'Nothing at high risk', mgAt: 'Calculated at', rkuser: 'User', rkhost: 'Computer', rkip: 'Address',
+      rsTitle: 'Respond to this finding', rsLead: 'The recommended steps are already selected. Nothing happens until you press the button.', rsNoRec: 'No urgent step is recommended for this finding. Select one yourself if needed.', rsGo: 'Carry out the selected steps', rsSure: 'Carry out these steps?', rsNone: 'No step is selected', rsWait: 'waiting for the agent', rsDone: 'done', rsFail: 'failed', rsOther: 'Single actions',
+      awTitle: 'Administrator sign-in habits', awLead: 'LogBok learns from which computers and at which hours each administrator account signs in, and reports a sign-in that differs.', awOn: 'Enabled', awDays: 'Learning days', awUser: 'Administrator account', awFrom: 'Usual computers', awHours: 'Usual hours', awLast: 'Last sign-in', awState: 'State', awReady: 'learned', awLearn: 'learning', awLeft: '{n} day(s) left', awNone: 'No administrator sign-in seen yet',
+      approvals: 'Approvals & action log', apTitle: 'Two-person approval', apLead: 'Sensitive actions such as removing an agent or a computer, mass installation and changing console users run only after another administrator approves them. Urgent actions such as blocking an address, isolating a computer or disabling an account are never held back.', apOn: 'On', apOff: 'Off', apTurnOn: 'Turn on', apTurnOff: 'Turn off', apNeed2: 'Two active administrators are needed to turn this on. Now there are: {n}', apAddUser: 'Add the second administrator', apOffAsk: 'Turning it off also needs the second administrator. Continue?', apReq: 'Requests', apWhat: 'Action', apBy: 'Requested by', apWhen: 'Time', apState: 'State', apNone: 'No requests', apYes: 'Approve and run', apNo: 'Reject', apCancel: 'Cancel', apSure: 'Run this action?',
+      ap_pending: 'waiting', ap_approved: 'approved', ap_rejected: 'rejected', ap_cancelled: 'cancelled', ap_expired: 'expired', apWaitOther: 'waiting for another administrator', auTitle: 'Console action log', auLead: 'Everything done in the console, with name and time. Each line is chained to the one before it, so tampering shows.', auOk: 'The log chain is intact', auBad: 'The log was changed or is damaged. First break: ', auNone: 'Nothing recorded yet'
+    }
+  };
+  for (var L31 in D31) { for (var k31 in D31[L31]) { D[L31][k31] = D31[L31][k31]; } }
   // v2.1.29: no English phrases in the Persian console (product, protocol and file names stay)
   var FA29 = {
     alLead: 'جلوی اجرای برنامه‌های انتخاب‌شده را بگیرید، یا فقط هشدار بدهید. این کار با AppLocker ویندوز انجام می‌شود.',
@@ -863,6 +887,7 @@
             return api(path, body, o2);
           });
         }
+        if (r.ok && j && j.pending === true) { var pe = new Error(loc(j.message)); pe.pending = true; throw pe; }
         if (!r.ok) { var m = (j && j.error) ? loc(j.error) : ('HTTP ' + r.status); if (r.status === 403) m = t('denied') + ' — ' + m; throw new Error(m); }
         return j;
       });
@@ -879,11 +904,13 @@
     flashTimer = setTimeout(function () { f.hidden = true; }, ok === false ? 9000 : 4000);
     window.scrollTo(0, 0);
   }
-  function fail(e) { flash(t('err') + ': ' + loc(e && e.message ? e.message : String(e)), false); }
+  function fail(e) { if (e && e.pending) { flash(e.message); return; } flash(t('err') + ': ' + loc(e && e.message ? e.message : String(e)), false); }
 
   // ------------------------------------------------------------------ theme
   // ------------------------------------------------------------------ icons (inline SVG, stroke = currentColor)
   var ICONS = {
+    manage: 'M4 20h16M6.5 16.5v-4M11 16.5V8M15.5 16.5v-6M20 16.5V5',
+    approvals: 'M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 19.5a6 6 0 0 1 11.5-2.4M14.5 18.5l2.4 2.4 4.6-4.9M16 11a3 3 0 1 0-1.5-5.6',
     overview: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
     incidents: 'M12 3.5 2.8 19.5h18.4zM12 10v4.2M12 17.2v.1',
     sessions: 'M3 4.5h18v11.5H3zM8 20h8M12 16v4',
@@ -929,6 +956,8 @@
   // ---- navigation: few sections; related pages are tabs inside a section (no feature in two places)
   var SECTIONS = {
     overview:    { t: 'overview',     v: ['overview'] },
+    manage:      { t: 'manage',       v: ['manage'] },
+    approvals:   { t: 'approvals',    v: ['approvals'] },
     incidents:   { t: 'nIncidents',   v: ['incidents', 'events'] },
     sessions:    { t: 'sessions',     v: ['sessions'] },
     users:       { t: 'users',        v: ['users'] },
@@ -941,7 +970,7 @@
     settings:    { t: 'settings',     v: ['settings', 'accounts', 'remote', 'agentcfg', 'jobs'] }
   };
   var VIEWTAB = { incidents: 'tIncidents', events: 'tDetections', logs: 'tLogSearch', reports: 'reports', computers: 'tComputerList', deploy: 'tAddComputers', software: 'tSoftware', connections: 'tConnections', settings: 'tGeneral', accounts: 'tAccounts', remote: 'tRemote', agentcfg: 'tAgentsBackup', jobs: 'jobs' };
-  var NAV = [['grp', 'grpWatch'], ['overview'], ['incidents'], ['sessions'], ['users'], ['investigate'], ['grp', 'grpManage'], ['computers'], ['protect'], ['mailsec'], ['grp', 'grpSystem'], ['updates'], ['alerts'], ['settings']];
+  var NAV = [['grp', 'grpWatch'], ['overview'], ['manage'], ['incidents'], ['sessions'], ['users'], ['investigate'], ['grp', 'grpManage'], ['computers'], ['protect'], ['mailsec'], ['grp', 'grpSystem'], ['updates'], ['alerts'], ['approvals'], ['settings']];
   function sectionOf(view) { for (var k in SECTIONS) { if (SECTIONS[k].v.indexOf(view) >= 0) return k; } return view; }
   var badges = {};
   function renderNav() {
@@ -1110,7 +1139,7 @@
     v.appendChild(spinner());
     api('/api/summary?hours=' + S.ev.hours).then(function (s) {
       v = clear($('view'));
-      badges.events = { n: s.crit, c: 'var(--crit)' }; badges.incidents = { n: s.incidentsOpen, c: 'var(--crit)' }; badges.guard = { n: s.guard.blocked, c: 'var(--crit)' }; badges.connections = { n: s.conn.down, c: 'var(--crit)' };
+      badges.events = { n: s.crit, c: 'var(--crit)' }; badges.incidents = { n: s.incidentsOpen, c: 'var(--crit)' }; badges.guard = { n: s.guard.blocked, c: 'var(--crit)' }; badges.connections = { n: s.conn.down, c: 'var(--crit)' }; badges.approvals = { n: s.approvals || 0, c: 'var(--warn)' };
       renderNav(); setRailStatus(s);
       var shield = svgEl('svg', { viewBox: '0 0 48 48', 'aria-hidden': 'true' });
       shield.appendChild(svgEl('path', { d: 'M24 4.5 39.5 10v11.2c0 10.3-6.6 18-15.5 22.3C15.1 39.2 8.5 31.5 8.5 21.2V10z', fill: 'none', 'stroke-width': '3', 'stroke-linejoin': 'round', 'class': 'shO' }));
@@ -1342,6 +1371,82 @@
     load();
   }
 
+  // ---------------- management view
+  function vManage() {
+    var v = page(t('manage'), t('mgLead')); v.appendChild(spinner());
+    api('/api/manage').then(function (m) {
+      if (S.view !== 'manage') return;
+      v = page(t('manage'), t('mgLead') + (m.company ? ' · ' + m.company : ''));
+      function tone(x) { return x >= 80 ? ['var(--mint)', t('mgGood')] : (x >= 55 ? ['var(--warn)', t('mgFair')] : ['var(--crit)', t('mgBad')]); }
+      var r1 = el('div', { cls: 'dgrid mg1' }); v.appendChild(r1);
+      var T = tone(m.score), cs = dcard('protect', t('mgScore')); cs.querySelector('.kebab').remove(); r1.appendChild(cs);
+      var parts = el('div', { cls: 'mgp' }), gap = false;
+      arr(m.parts).forEach(function (p) {
+        var none = p.v === null || p.v === undefined; if (none) gap = true;
+        parts.appendChild(el('div', { cls: 'mgr' }, el('div', { cls: 'mgl' }, el('span', { text: t('mg_' + p.id) }), el('b', { cls: 'num', text: none ? t('mgNoData') : p.v + (S.lang === 'en' ? '%' : '٪') })), el('div', { cls: 'mgb' }, el('i', { style: 'width:' + (none ? 0 : p.v) + '%;background:' + (none ? 'var(--line)' : tone(p.v)[0]) }))));
+      });
+      cs._b.appendChild(el('div', { cls: 'rwrap' }, arcGauge(m.score, String(m.score), T[1], T[0]), parts));
+      if (gap) cs._b.appendChild(el('div', { cls: 'hint', text: t('mgPartial') }));
+      var ct = dcard('clock', t('mgTrend'), t('mgTrendSub')); ct.querySelector('.kebab').remove(); r1.appendChild(ct);
+      var D0 = arr(m.days), mx = 1; D0.forEach(function (d) { mx = Math.max(mx, d.c + d.w); });
+      var bars = el('div', { cls: 'wbars', style: '--n:' + D0.length }), tick = el('div', { cls: 'wtick', style: '--n:' + D0.length });
+      D0.forEach(function (d, i) {
+        var col = el('div', { cls: 'wcol' + (d.c + d.w ? '' : ' zero'), title: licDate(d.day) + ' — ' + t('crit') + ' ' + d.c + ' · ' + t('warn') + ' ' + d.w });
+        [['c', d.c], ['w', d.w]].forEach(function (p) { if (p[1]) col.appendChild(el('span', { cls: p[0], style: 'height:' + (p[1] * 100 / mx).toFixed(2) + '%' })); });
+        bars.appendChild(col); tick.appendChild(el('span', { text: (D0.length - 1 - i) % 7 === 0 ? licDate(d.day).slice(5) : '' }));
+      });
+      var wk = m.week || {}, df = (wk.now || 0) - (wk.before || 0);
+      ct._b.appendChild(el('div', { cls: 'watch' }, el('div', { cls: 'wh' }, el('div', { cls: 'wsum' },
+        el('div', { cls: 'ws' }, el('i', { style: 'background:var(--crit)' }), t('crit') + ' · ' + t('mgThis') + ' ', el('b', { cls: 'num', text: wk.now || 0 }), ' ' + t('mgPrev') + ' ', el('b', { cls: 'num', text: wk.before || 0 })),
+        el('div', { cls: 'ws' }, el('i', { cls: 'w' }), t('warn') + ' · ' + t('mgThis') + ' ', el('b', { cls: 'num', text: wk.warnNow || 0 }), ' ' + t('mgPrev') + ' ', el('b', { cls: 'num', text: wk.warnBefore || 0 })))), bars, tick));
+      ct.appendChild(dfoot(df <= 0, df > 0 ? t('mgWeekUp') : (df < 0 ? t('mgWeekDown') : t('mgWeekSame'))));
+      var r2 = el('div', { cls: 'dgrid mg2' }); v.appendChild(r2);
+      var cw = dcard('incidents', t('mgWork')); cw.querySelector('.kebab').remove(); r2.appendChild(cw);
+      arr(m.work).forEach(function (w) { cw._b.appendChild(el('a', { cls: 'mgw', href: '#/' + w.go }, sevDot(w.sev), el('span', { cls: 'grow', text: w.text }), el('span', { cls: 'arr', text: S.lang === 'en' ? '›' : '‹' }))); });
+      if (!arr(m.work).length) cw._b.appendChild(el('div', { cls: 'dempty', text: '✓ ' + t('mgNoWork') }));
+      var cg = dcard('users', t('mgSign')); cg.querySelector('.kebab').remove(); r2.appendChild(cg);
+      var lg = el('div', { cls: 'legend' }), si = m.signins || {}, C = { breach: 'var(--crit)', attack: 'var(--crit)', admin: 'var(--warn)', stale: 'var(--warn)', user: 'var(--info)' };
+      ['breach', 'attack', 'admin', 'stale', 'user'].forEach(function (k) { lg.appendChild(lrow(C[k], t('mg_' + k), si[k] || 0, si[k] ? function () { if (k === 'admin') { S.ev.cat = 'Behavior'; S.ev.sev = ''; S.ev.skip = 0; go('events'); } else location.hash = '#/reports/logon-verdict'; } : null)); }); cg._b.appendChild(lg);
+      var cr = dcard('alerts', t('mgRisk')); cr.querySelector('.kebab').remove(); r2.appendChild(cr);
+      var lr = el('div', { cls: 'legend' }); arr(m.risk).forEach(function (x) { var i = x.ent.indexOf(':'), k = x.ent.slice(0, i); lr.appendChild(lrow(lvl(x.score)[1], t('rk' + k) + ' ' + x.ent.slice(i + 1), x.score)); }); cr._b.appendChild(arr(m.risk).length ? lr : el('div', { cls: 'dempty', text: t('mgNoRisk') }));
+      v.appendChild(el('div', { cls: 'hint', text: t('mgAt') + ' ' + m.at }));
+    }).catch(fail);
+  }
+  // ---------------- two-person approval and action log
+  function vApprovals() {
+    var v = page(t('approvals')); v.appendChild(spinner());
+    api('/api/approvals').then(function (a) {
+      v = page(t('approvals')); var ro = S.meta && S.meta.role === 'viewer';
+      var c = card(t('apTitle'), pill(a.enabled ? 'OK' : 'none', a.enabled ? t('apOn') : t('apOff'))); v.appendChild(c); c.appendChild(el('p', { cls: 'lead', text: t('apLead') }));
+      function setOn(on, b) { b.disabled = true; api('/api/approvals/settings', { enabled: on }).then(function () { flash(t('saved')); vApprovals(); }).catch(function (e) { b.disabled = false; fail(e); if (e.pending) vApprovals(); }); }
+      if (!ro) {
+        if (a.enabled) c.appendChild(el('div', { cls: 'acts' }, btn(t('apTurnOff'), function (e) { if (window.confirm(t('apOffAsk'))) setOn(false, e.target); })));
+        else if (a.admins >= 2) c.appendChild(el('div', { cls: 'acts' }, btn(t('apTurnOn'), function (e) { setOn(true, e.target); }, 'pri')));
+        else c.appendChild(el('div', { cls: 'acts' }, el('span', { cls: 'muted', text: t('apNeed2').replace('{n}', a.admins) }), btn(t('apAddUser'), function () { go('accounts'); }, 'sm')));
+      }
+      var q = card(t('apReq')); v.appendChild(q);
+      function dec(id, d, b) { b.disabled = true; api('/api/approvals/decide', { id: id, decision: d }).then(function () { flash(t('saved')); vApprovals(); }).catch(function (e) { fail(e); setTimeout(vApprovals, 2500); }); }
+      var rows = arr(a.items).map(function (r) {
+        var p = r.status === 'pending', ac = [];
+        if (p && !ro) { if (r.mine) ac = [el('span', { cls: 'muted', text: t('apWaitOther') + ' ' }), btn(t('apCancel'), function (e) { dec(r.id, 'cancel', e.target); }, 'sm')]; else ac = [btn(t('apYes'), function (e) { if (window.confirm(t('apSure') + '\n\n' + r.text)) dec(r.id, 'approve', e.target); }, 'pri sm'), ' ', btn(t('apNo'), function (e) { dec(r.id, 'reject', e.target); }, 'sm')]; }
+        else if (!p) ac = [el('span', { cls: 'muted', text: (r.decidedBy ? r.decidedBy + ' · ' + r.decidedAt.slice(0, 16) : '') + (r.result ? ' · ' + loc(r.result) : '') })];
+        return el('tr', null, el('td', { cls: 'wrap', text: r.text }), el('td', { text: r.by }), el('td', { cls: 'num nw', text: r.at.slice(0, 16) }), el('td', null, pill(p ? 'Warning' : (r.status === 'approved' ? 'OK' : 'none'), t('ap_' + r.status))), el('td', null, ac));
+      });
+      if (!rows.length) rows = [emptyRow(5, t('apNone'))];
+      q.appendChild(table([t('apWhat'), t('apBy'), t('apWhen'), t('apState'), ''], rows));
+      var g = card(t('auTitle')), st = el('div', { cls: 'hint' }), box = el('div'), f = inp(t('search'), 'search', ''), tm = null; v.appendChild(g);
+      g.appendChild(el('p', { cls: 'lead', text: t('auLead') })); g.appendChild(el('div', { cls: 'fbar' }, f, st)); g.appendChild(box);
+      function log() {
+        api('/api/audit?q=' + encodeURIComponent(f.value.trim())).then(function (r) {
+          clear(st); st.appendChild(pill(r.broken ? 'Fail' : 'OK', r.broken ? t('auBad') + r.broken : t('auOk')));
+          var L = arr(r.items).map(function (x) { return el('tr', null, el('td', { cls: 'num nw', text: x.t.replace('T', ' ').slice(0, 19) }), el('td', { text: x.user }), el('td', { cls: 'wrap', text: x.text })); });
+          clear(box).appendChild(table([t('apWhen'), t('user'), t('apWhat')], L.length ? L : [emptyRow(3, t('auNone'))]));
+        }).catch(fail);
+      }
+      f.addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(log, 400); }); log();
+    }).catch(fail);
+  }
+
   // ---------------- finding drawer
   function openFinding(id) {
     try { history.replaceState(null, '', '#/event/' + id); } catch (e) { }
@@ -1359,6 +1464,7 @@
         d.appendChild(el('div', { cls: 'pre', text: f.details || '—' }));
         var ex = f.extra || {}; var exKeys = Object.keys(ex);
         if (exKeys.length) d.appendChild(el('div', { cls: 'kv', style: 'margin-top:10px' }, exKeys.map(function (k) { return [el('div', { cls: 'k mono', text: k }), el('div', { cls: 'mono', text: ex[k] })]; })));
+        var rsBox = el('div'); d.appendChild(rsBox); respondCard(rsBox, f.id);
         // admin notes: this event, and every event of this type (optional custom title)
         var nn = f.notes || {};
         d.appendChild(el('h4', { text: '📝 ' + t('notes2') }));
@@ -1372,7 +1478,7 @@
           el('label', { text: t('noteType') }), tt, nt,
           el('div', { cls: 'acts' }, btn(t('save'), function (e) { saveNote({ scope: 'type', sig: f.sig, title: tt.value, text: nt.value }, e.target); }, 'sm pri'), nn.typeBy ? el('span', { cls: 'muted', text: nn.typeBy + ' · ' + String(nn.typeAt || '').replace('T', ' ').slice(0, 16) }) : null)));
         // actions
-        d.appendChild(el('h4', { text: t('actions') }));
+        d.appendChild(el('h4', { text: t('rsOther') }));
         var acts = el('div', { cls: 'acts' });
         function act(label, body, confirmMsg, cls) {
           return btn(label, function (e) {
@@ -1392,7 +1498,6 @@
         arr(ents.users).forEach(function (u) {
           acts.appendChild(el('span', { cls: 'chip' }, '👤 ', el('span', { cls: 'mono', text: u })));
           acts.appendChild(act(t('disableUser'), { type: 'disable-user', value: u, host: f.host }, t('confirmDisable') + ' ' + u, 'danger'));
-          acts.appendChild(act(t('disableAdUser'), { type: 'disable-user', value: u, host: f.host, domain: true }, t('confirmDisable') + ' ' + u, 'danger'));
           acts.appendChild(act(t('unlockUser'), { type: 'unlock-user', value: u, host: f.host }));
           acts.appendChild(act(t('enableUser'), { type: 'enable-user', value: u, host: f.host }));
         });
@@ -1409,6 +1514,53 @@
         d.appendChild(table([t('time'), t('log'), 'ID', t('user'), t('message')], rr));
       });
     }).catch(function (e) { closeDrawer(); fail(e); });
+  }
+  // one-click response: the server proposes the steps, the administrator confirms, every step reports its own result
+  function respondCard(box, id) {
+    api('/api/respond?id=' + encodeURIComponent(id)).then(function (p) {
+      var steps = arr(p.steps); if (!steps.length) return;
+      var rec = steps.some(function (s) { return s.rec; }), list = el('div', { cls: 'rsl' }), sel = [];
+      box.appendChild(el('h4', { text: t('rsTitle') }));
+      var c = el('div', { cls: 'rsbox' + (rec ? ' hot' : '') }, el('div', { cls: 'muted', text: rec ? t('rsLead') : t('rsNoRec') }), list); box.appendChild(c);
+      steps.forEach(function (s) {
+        var cb = el('input', { type: 'checkbox', checked: s.rec }), out = el('span', { cls: 'rso' });
+        list.appendChild(el('label', { cls: 'rsr' }, cb, el('span', { cls: 'rst' }, el('b', { text: s.text }), s.note ? el('span', { cls: 'muted', text: s.note }) : null), out));
+        sel.push({ s: s, cb: cb, out: out });
+      });
+      if (S.meta && S.meta.role === 'viewer') return;
+      c.appendChild(el('div', { cls: 'acts' }, btn(t('rsGo'), function (e) {
+        var ch = sel.filter(function (x) { return x.cb.checked && !x.cb.disabled; });
+        if (!ch.length) { flash(t('rsNone'), false); return; }
+        if (!window.confirm(t('rsSure') + '\n\n' + ch.map(function (x) { return '• ' + x.s.text; }).join('\n'))) return;
+        var b = e.target; b.disabled = true;
+        api('/api/respond', { id: id, steps: ch.map(function (x) { return x.s.key; }) }).then(function (r) {
+          b.disabled = false; var wait = {};
+          arr(r.results).forEach(function (q) {
+            var x = sel.filter(function (y) { return y.s.key === q.key; })[0]; if (!x) return;
+            clear(x.out); x.out.appendChild(q.ok ? pill(arr(q.ids).length ? 'Warning' : 'OK', arr(q.ids).length ? t('rsWait') : t('rsDone')) : pill('Fail', t('rsFail')));
+            if (q.msg) x.out.appendChild(el('span', { cls: 'muted', text: ' ' + q.msg }));
+            if (q.ok) { x.cb.checked = false; x.cb.disabled = true; if (arr(q.ids).length) wait[q.key] = { x: x, ids: arr(q.ids) }; }
+          });
+          follow(wait, 0);
+        }).catch(function (er) { b.disabled = false; fail(er); });
+      }, 'pri danger')));
+      // the agent answers within about a minute
+      function follow(wait, n) {
+        var keys = Object.keys(wait); if (!keys.length || n > 24 || !document.body.contains(c)) return;
+        setTimeout(function () {
+          api('/api/respond/status?ids=' + keys.map(function (k) { return wait[k].ids.join(','); }).join(',')).then(function (r) {
+            var by = {}; arr(r.items).forEach(function (i) { by[i.id] = i; });
+            keys.forEach(function (k) {
+              var L = wait[k].ids.map(function (i) { return by[i]; }); if (!L.every(function (i) { return i && i.ok !== null && i.ok !== undefined; })) return;
+              var ok = L.every(function (i) { return i.ok; }), o = wait[k].x.out; clear(o); o.appendChild(pill(ok ? 'OK' : 'Fail', ok ? t('rsDone') : t('rsFail')));
+              if (!ok) { o.appendChild(el('span', { cls: 'muted mono', text: ' ' + L.filter(function (i) { return !i.ok; }).map(function (i) { return i.output; }).join('; ') })); wait[k].x.cb.disabled = false; }
+              delete wait[k];
+            });
+            follow(wait, n + 1);
+          }).catch(function () { follow(wait, n + 1); });
+        }, 8000);
+      }
+    }).catch(function () { });
   }
   function rawRow(r) {
     var tr = el('tr', { cls: 'clk' }, el('td', { cls: 'num muted nw', text: (r.t || '').slice(5) }), el('td', { cls: 'muted', text: r.log }), el('td', { cls: 'mono', text: r.id }), el('td', { text: r.user || (r.ip || '') }), el('td', { cls: 'wrap', text: r.msg }));
@@ -1982,30 +2134,16 @@
       jc.appendChild(jw); jc.appendChild(el('div', { cls: 'acts', style: 'margin-top:12px' }, btn(t('save'), function () { var o = {}; Object.keys(jb).forEach(function (k) { if (jb[k].checked !== J[k]) o['Jobs.' + k] = jb[k].checked; }); save(o); }, 'pri')));
       v.appendChild(jc);
       // UBA — تحلیلِ رفتار (زمانی/اولین‌بار)
-      var uc = card(t('ubaTitle')); uc.appendChild(spinner()); v.appendChild(uc);
+      var uc = card(t('awTitle')); uc.appendChild(spinner()); v.appendChild(uc);
       tabify(v, 'settings', [['general', 'tbGeneral', [g]], ['mgmt', 'tbMgmt', [mc]], ['guard', 'tbGuard', [gc]], ['thr', 'tbThresholds', [tc]], ['web', 'tbWeb', [wc]], ['jobs', 'tbJobs', [jc]], ['uba', 'tbUba', [uc]]]);
-      api('/api/uba').then(function (U) {
-        clear(uc); uc.appendChild(el('h3', { text: t('ubaTitle') }));
-        var uen = el('input', { type: 'checkbox', checked: U.enabled !== false });
-        uc.appendChild(el('label', null, uen, ' ' + t('ubaEnabled')));
-        var uRules = { 'offhours-user': t('uba_offhours_user'), 'offhours-host': t('uba_offhours_host'), 'firsttime-host': t('uba_firsttime_host'), 'firsttime-remote': t('uba_firsttime_remote'), 'firsttime-proc': t('uba_firsttime_proc'), 'firsttime-priv': t('uba_firsttime_priv') };
-        var mOpts = (U.modes || ['off', 'alert', 'ask', 'auto']).map(function (m) { return [m, m]; });
-        var aOpts = (U.actions || ['none', 'blockip', 'disableuser', 'isolate']).map(function (a) { return [a, a]; });
-        var uSel = {};
-        var utb = el('tbody');
-        Object.keys(uRules).forEach(function (r) {
-          var rc = (U.rules && U.rules[r]) || { mode: 'alert', action: 'none' };
-          var ms = sel(mOpts, rc.mode), as = sel(aOpts, rc.action);
-          uSel[r] = { m: ms, a: as };
-          utb.appendChild(el('tr', null, el('td', { text: uRules[r] }), el('td', null, ms), el('td', null, as)));
-        });
-        uc.appendChild(el('div', { cls: 'tw' }, el('table', null, el('thead', null, el('tr', null, el('th', { text: t('ubaRuleC') }), el('th', { text: t('ubaModeC') }), el('th', { text: t('ubaActC') }))), utb)));
-        uc.appendChild(el('div', { cls: 'hint', text: t('ubaHint') }));
-        uc.appendChild(el('div', { cls: 'acts', style: 'margin-top:12px' }, btn(t('save'), function () {
-          var rules = {}; Object.keys(uSel).forEach(function (r) { rules[r] = { mode: uSel[r].m.value, action: uSel[r].a.value }; });
-          api('/api/uba', { enabled: uen.checked, rules: rules }).then(function () { flash(t('saved')); }).catch(fail);
-        }, 'pri')));
-      }).catch(function () { clear(uc); uc.appendChild(el('div', { cls: 'hint', text: 'UBA' })); });
+      api('/api/adminwatch').then(function (A) {
+        clear(uc); uc.appendChild(el('h3', null, el('span', { text: t('awTitle') }))); uc.appendChild(el('p', { cls: 'lead', text: t('awLead') }));
+        var on = el('input', { type: 'checkbox', checked: A.enabled }), dy = inp('', 'number', A.learnDays); dy.min = 1; dy.max = 60;
+        uc.appendChild(el('div', { cls: 'form' }, el('label', { text: t('awOn') }), on, el('label', { text: t('awDays') }), dy));
+        uc.appendChild(el('div', { cls: 'acts', style: 'margin:12px 0' }, btn(t('save'), function () { api('/api/adminwatch', { enabled: on.checked, learnDays: +dy.value || 7 }).then(function () { flash(t('saved')); }).catch(fail); }, 'pri')));
+        var rows = arr(A.items).map(function (x) { var L = arr(x.sources); return el('tr', null, el('td', { cls: 'mono', text: x.user }), el('td', { cls: 'wrap', text: L.slice(0, 6).join(', ') + (L.length > 6 ? ' +' + (L.length - 6) : '') }), el('td', { cls: 'num wrap', dir: 'ltr', text: x.hours || '—' }), el('td', { cls: 'num nw', text: fmtT(x.last) }), el('td', null, pill(x.ready ? 'OK' : 'Info', x.ready ? t('awReady') : t('awLearn') + (x.daysLeft ? ' · ' + t('awLeft').replace('{n}', x.daysLeft) : '')))); });
+        uc.appendChild(table([t('awUser'), t('awFrom'), t('awHours'), t('awLast'), t('awState')], rows.length ? rows : [emptyRow(5, t('awNone'))]));
+      }).catch(function (e) { clear(uc); uc.appendChild(el('div', { cls: 'hint', text: e.message })); });
     }).catch(fail);
   }
 
@@ -4209,7 +4347,7 @@
     }).catch(function (e) { fail(e); });
   }
 
-  var VIEWS = { computers: vComputers, deploy: vAgents, agentcfg: vAgentCfg, sessions: vSessions, reports: vReports, users: vUsers, endpoints: vEndpoints, software: vSoftware, overview: vOverview, events: vEvents, logs: vLogs, incidents: vIncidents, alerts: vAlerts, connections: vConnections, jobs: vJobs, settings: vSettings, mailsec: vMailSec, updates: vUpdates, accounts: vAccounts, remote: vRemote };
+  var VIEWS = { manage: vManage, approvals: vApprovals, computers: vComputers, deploy: vAgents, agentcfg: vAgentCfg, sessions: vSessions, reports: vReports, users: vUsers, endpoints: vEndpoints, software: vSoftware, overview: vOverview, events: vEvents, logs: vLogs, incidents: vIncidents, alerts: vAlerts, connections: vConnections, jobs: vJobs, settings: vSettings, mailsec: vMailSec, updates: vUpdates, accounts: vAccounts, remote: vRemote };
   function go(name) { if (location.hash === '#/' + name) { route(); } else { location.hash = '#/' + name; } }
   function route() {
     var h = (location.hash || '').replace(/^#\/?/, '');
