@@ -308,6 +308,9 @@ try {
     }
 } catch {}
 
+# 10.1) integrity (v2.1.28): the program files must match the signed list; a changed file is reported and restored
+try { if ($fullEngine) { if (-not (Get-Command Repair-LBInstall -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $root 'LogBok.Update.psm1') -Force }; [void](Repair-LBInstall -InstallDir $root -Config $cfg) } } catch {}
+
 # 10a) نگهبانِ فضای دیسک | storage guard (v2.1.27): LogBok never fills the disk
 try { if ($cfg) { [void](Invoke-LBStorageGuard -Config $cfg) } } catch { }
 
@@ -317,6 +320,15 @@ try { if ($cfg) { [void](Invoke-LBStorageGuard -Config $cfg) } } catch { }
 try {
     $pf = Join-Path $root 'owner\publish-github.ps1'
     $flag = Join-Path $root 'dist\run-publish.flag'
+    # Google Drive can deliver a brand-new file (the flag) hours late, while changes to an existing file arrive in minutes:
+    # a request is therefore also read from dist\publish-notes.txt:  REQUEST <id> <notes>
+    try {
+        $rqT = ([string](Get-Content (Join-Path $root 'dist\publish-notes.txt') -TotalCount 1 -ErrorAction Stop)).Trim(); $rqD = Join-Path $root 'state\publish-request.txt'
+        if ($rqT -match '^REQUEST (\S+) (.+)$' -and (Test-Path (Join-Path $root 'Tools\privatekey.xml'))) {
+            $rqI = $Matches[1]; $rqN = $Matches[2]; $rqL = if (Test-Path $rqD) { ([string](Get-Content $rqD -Raw)).Trim() } else { '' }
+            if ($rqI -ne $rqL) { Set-Content -Path $rqD -Value $rqI -Encoding ASCII; if (-not (Test-Path $flag)) { Set-Content -Path $flag -Value $rqN -Encoding ASCII } }
+        }
+    } catch { }
     $lock = Join-Path $root 'dist\publishing.lock'
     # The GitHub token is DPAPI-encrypted for the owner's Windows account, so publishing must run
     # as that user, never as SYSTEM. The per-user helper task (owner\auto-publish.ps1) picks up the
