@@ -100,6 +100,7 @@ $script:Reports = @(
     # ---------------- ورود | logon ----------------
     (New-LBRep 'logon-success' 'logon' 'ورودهای موفق' 'Successful logons' 'ورودِ کاربران (بدونِ حساب‌های سیستمی و سرویس‌ها)' 'User logons (machine accounts and services excluded)' -Ids 4624 -Where { param($r) -not (Test-LBMachineAccount $r.user) -and (Get-LBD $r 'LogonType') -notin '0', '5' } -Cols @($cT, $cH, $cU, $cLT, $cI, $cWs, @('d:AuthenticationPackageName', 'روش', 'Package')))
     (New-LBRep 'logon-failed' 'logon' 'ورودهای ناموفق' 'Failed logons' 'هر تلاشِ ناموفق با دلیل و مبدأ' 'Every failed logon with reason and source' -Ids 4625 -Cols @($cT, $cH, $cU, $cLT, @('c:proto', 'پروتکل', 'Protocol'), $cI, @('d:IpPort', 'پورت', 'Port'), $cWs, @('c:reason', 'دلیل', 'Reason'), @('c:proc', 'برنامه', 'Process')))
+    (New-LBRep 'logon-verdict' 'logon' 'تحلیل هوشمند ورودهای ناموفق' 'Smart analysis of failed logons' 'برای هر حساب و مبدا می‌گوید اشتباه کاربر است، رمز قدیمی ذخیره‌شده یا حمله؛ با دلیل و کار لازم' 'Tells for every account and source whether it is a user mistake, an old saved password or an attack, with the reason and what to do' -Src 'verdict' -Cols @(@('verdict', 'نتیجه', 'Verdict'), @('score', 'خطر (از ۱۰۰)', 'Risk (of 100)'), $cU, @('source', 'مبدا', 'Source'), $cH, @('count', 'تلاش', 'Attempts'), @('peak', 'بیشترین در ۱۵ دقیقه', 'Most in 15 min'), @('first', 'اولین', 'First'), @('last', 'آخرین', 'Last'), @('why', 'چرا', 'Why'), @('todo', 'چه کنم', 'What to do')))
     (New-LBRep 'logon-rdp' 'logon' 'ورود و اتصالِ ریموت‌دسکتاپ' 'Remote Desktop activity' 'ورودِ RDP، اتصالِ دوباره و قطعِ نشست' 'RDP logons, reconnects and disconnects' -Ids 4624, 4778, 4779 -Where { param($r) $r.id -ne 4624 -or ((Get-LBD $r 'LogonType') -eq '10' -and -not (Test-LBMachineAccount $r.user)) } -Cols @($cT, $cH, $cU, @('c:rdpact', 'رویداد', 'Action'), $cI, @('d:ClientName', 'نامِ سیستمِ کاربر', 'Client name')))
     (New-LBRep 'logon-admin' 'logon' 'ورودهای با دسترسیِ مدیر' 'Administrator logons' 'ورودهایی که توکنِ ارتقایافته (Admin) دارند' 'Logons with an elevated (admin) token' -Ids 4624 -Where { param($r) (Get-LBD $r 'ElevatedToken') -eq '%%1842' -and -not (Test-LBMachineAccount $r.user) -and (Get-LBD $r 'LogonType') -in '2', '3', '10', '11' } -Cols @($cT, $cH, $cU, $cLT, $cI, $cWs))
     (New-LBRep 'logon-afterhours' 'logon' 'ورود بیرون از ساعتِ کاری' 'Logons outside business hours' 'ورودِ محلی/RDP بیرون از ساعتِ کاریِ تعریف‌شده در هشدارها' 'Interactive/RDP logons outside the business hours set in Alerts' -Ids 4624 -Where { param($r) -not (Test-LBMachineAccount $r.user) -and (Get-LBD $r 'LogonType') -in '2', '10', '11' -and -not (Test-LBRepBusinessHours $r.time) } -Cols @($cT, $cH, $cU, $cLT, $cI))
@@ -378,6 +379,17 @@ function Invoke-LBReport {
                 $ltc = switch ($x.type) { 'rdp' { '10' } 'cached' { '11' } default { '2' } }
                 $srcTxt = (@($x.device, $x.ip) | Where-Object { $_ }) -join ' / '
                 & $addRow @($x.start.ToString('yyyy-MM-dd HH:mm', $script:Inv), $endTxt, [string]$dur, [string]$x.host, [string]$x.user, (Get-LBLogonTypeText $ltc $Lang), $srcTxt)
+            }
+        }
+        'verdict' {
+            if (-not (Get-Command Get-LBLogonVerdictRows -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.LogonIntel.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+            if (-not (Get-Command ConvertTo-LBOneLang -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.Lang.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+            $thr = [int]$Config.Thresholds.LogonFailurePerWindow; if ($thr -lt 1) { $thr = 10 }; $wn = [int]$Config.Thresholds.LogonFailureWindowMinutes; if ($wn -lt 1) { $wn = 15 }
+            $bad = Get-LBArchiveRecords -Config $Config -Ids 4625, 4771, 4776 -From $From -To $To -HostLike $HostLike -UserLike $UserLike -Max 200000
+            $good = if ($bad.Count) { $us = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase); foreach ($q in $bad) { [void]$us.Add([string]$q.user) }; Get-LBArchiveRecords -Config $Config -Ids 4624 -From $From -To $To -HostLike $HostLike -Where { param($r) $us.Contains([string]$r.user) } -Max 200000 } else { @() }
+            foreach ($row in @(Get-LBLogonVerdictRows -Records $bad -SuccessRecords $good -Config $Config -Threshold $thr -WindowMinutes $wn)) {
+                $v = $row.V; $o1 = { param($s) [string](ConvertTo-LBOneLang $s $Lang) }
+                & $addRow @((& $o1 $v.Name), [string]$v.Score, $row.User, $row.Source, $row.Hosts, [string]$v.Attempts, [string]$v.Peak, $v.First.ToString('yyyy-MM-dd HH:mm', $script:Inv), $v.Last.ToString('yyyy-MM-dd HH:mm', $script:Inv), ((@($v.Why) | ForEach-Object { & $o1 $_ }) -join $(if ($Lang -eq 'en') { '; ' } else { '؛ ' })), (& $o1 $v.Do))
             }
         }
         'lockout' {
