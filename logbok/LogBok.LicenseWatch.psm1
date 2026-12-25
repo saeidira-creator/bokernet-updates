@@ -81,13 +81,13 @@ function Get-LBLicenseItems {
         $lic = Test-LogBokLicense -Config $Config -Path (Get-LBLicenseFile -Root $Root) -NoClockUpdate
         if ($lic.Permanent -and $lic.Valid) {
             # لایسنسِ دائمی: همیشه سالم، بدونِ هشدارِ انقضا | permanent license
-            $it = New-LWItem -Key 'logbok' -Name 'LogBok (لاگ‌بوک)' -Type 'LogBok' -Expiry $null -Detail ("{0} — دائمی | permanent" -f $lic.Company) -WarnDays $s.WarnDays
+            $it = New-LWItem -Key 'logbok' -Name 'LogBok' -Type 'LogBok' -Expiry $null -Detail ("{0} — دائمی | permanent" -f $lic.Company) -WarnDays $s.WarnDays
             $it.Status = 'OK'; $it.Expiry = 'never'
             [void]$out.Add($it)
         } elseif ($lic.Expiry -and $lic.Reason -in 'Valid','Expired') {
-            [void]$out.Add((New-LWItem -Key 'logbok' -Name 'LogBok (لاگ‌بوک)' -Type 'LogBok' -Expiry $lic.Expiry -Detail ("{0} — {1}" -f $lic.Company, $lic.Reason) -WarnDays $s.WarnDays))
+            [void]$out.Add((New-LWItem -Key 'logbok' -Name 'LogBok' -Type 'LogBok' -Expiry $lic.Expiry -Detail ("{0} — {1}" -f $lic.Company, $lic.Reason) -WarnDays $s.WarnDays))
         } elseif ($lic.Reason -ne 'Valid' -and $lic.Reason -ne 'DeviceUnknown') {
-            $it = New-LWItem -Key 'logbok' -Name 'LogBok (لاگ‌بوک)' -Type 'LogBok' -Expiry $null -Detail (Get-LogBokLicenseReasonText -License $lic -Lang 'both') -WarnDays $s.WarnDays
+            $it = New-LWItem -Key 'logbok' -Name 'LogBok' -Type 'LogBok' -Expiry $null -Detail (Get-LogBokLicenseReasonText -License $lic -Lang 'both') -WarnDays $s.WarnDays
             $it.Status = 'Invalid'
             [void]$out.Add($it)
         }
@@ -159,7 +159,7 @@ function Save-LWState {
 function New-LWMailHtml {
     param($Config, $Items)
     $isEn = ($Config.Language -eq 'en')
-    function _LW($fa,$en){ if ($isEn) { $en } elseif ($Config.Language -eq 'fa') { $fa } else { "$fa / $en" } }
+    function _LW($fa,$en){ if ($isEn) { $en } else { $fa } }
     function _E($t){ [System.Net.WebUtility]::HtmlEncode([string]$t) }
     $dir = if ($isEn) { 'ltr' } else { 'rtl' }
     $al  = if ($isEn) { 'left' } else { 'right' }
@@ -175,6 +175,11 @@ function New-LWMailHtml {
         $rows += "<tr><td style='padding:8px;border-bottom:1px solid #e6eaec;font-weight:600'>$(_E $i.Name)</td><td style='padding:8px;border-bottom:1px solid #e6eaec;color:#667'>$(_E $i.Type)</td><td style='padding:8px;border-bottom:1px solid #e6eaec;white-space:nowrap'>$(_E $i.Expiry)</td><td style='padding:8px;border-bottom:1px solid #e6eaec;color:$c;font-weight:700;white-space:nowrap'>$when</td><td style='padding:8px;border-bottom:1px solid #e6eaec;color:#667;font-size:12px'>$(_E $i.Detail)</td></tr>"
     }
     $intro = _LW 'لایسنس‌های زیر رو به اتمام هستند یا منقضی شده‌اند. لطفاً برای تمدید اقدام کنید تا سرویس‌ها متوقف نشوند.' 'The licenses below are about to expire or have expired. Please renew them so services are not interrupted.'
+    try {
+        if (-not (Get-Command New-LBThemePage -ErrorAction SilentlyContinue)) { Import-Module (Join-Path $PSScriptRoot 'LogBok.ReportTheme.psm1') -DisableNameChecking -Global -ErrorAction Stop }
+        $cells = "<div style='font:500 14px/24px Vazirmatn,Segoe UI,Tahoma,sans-serif;color:#1F2B46;padding:4px 0 8px'>$intro</div><table style='width:100%;font:500 13px/20px Vazirmatn,Segoe UI,Tahoma,sans-serif;text-align:$al' cellpadding='0' cellspacing='0' border='0'><tr>" + ((@((_LW 'سرویس' 'Service'), (_LW 'نوع' 'Type'), (_LW 'انقضا' 'Expiry'), (_LW 'وضعیت' 'Status'), (_LW 'جزئیات' 'Details')) | ForEach-Object { "<th style='background:#EDF2FA;padding:8px;text-align:$al;color:#14213D'>$_</th>" }) -join '') + "</tr>$rows</table><p style='color:#6B7690;font-size:12px'>$(_LW 'این یادآوری تا زمان تمدید، هفته‌ای یک‌بار ارسال می‌شود.' 'This reminder repeats weekly until renewed.')</p>"
+        return (New-LBThemePage -En:$isEn -Width 860 -Title @($(if ($isEn) { 'License ' } else { 'انقضای ' }), $(if ($isEn) { 'Expiry Notice' } else { 'لایسنس' })) -Subtitle (_LW 'یادآوری تمدید' 'Renewal reminder') -Meta @(@{ icon = 'cal'; v = (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture); l = (_LW 'تاریخ' 'Date') }, @{ icon = 'srv'; v = [string]$env:COMPUTERNAME; l = (_LW 'سرور' 'Server') }) -Body (New-LBThemeCard -En:$isEn -Icon 'list' -Title (_LW 'لایسنس‌ها' 'Licenses') -Body $cells))
+    } catch { }
     return @"
 <!DOCTYPE html><html dir="$dir"><head><meta charset="utf-8"></head>
 <body style="font-family:Vazirmatn,'Segoe UI',Tahoma,sans-serif;background:#f4f6f8;margin:0;padding:20px;direction:$dir;text-align:$al">
