@@ -941,3 +941,31 @@ tr.raw-bad td{background:#fff3f2}
 .lcal-r i.b{height:2.2mm}
 .lcal-r em{position:absolute;top:2.4mm;left:-1.5mm;width:3mm;text-align:center;font:normal 5pt/1 sans-serif}
 .lbl-opts[hidden],.lbl-opts [hidden]{display:none!important}
+
+/* item carton label 100x50 (and turned for a 50 mm wide roll) */
+.blabel.cl{padding:0;display:block;position:relative}
+.cl-in{width:100mm;height:50mm;box-sizing:border-box;border:.3mm solid #000;display:flex;align-items:stretch;overflow:hidden;background:#fff;color:#000}
+.blabel.cl.rot{contain:strict}  /* without it the browser shrinks the whole print */
+.blabel.cl.rot .cl-in{position:absolute;top:0;right:0;transform:translateY(100mm) rotate(90deg);transform-origin:100% 0}
+.cl .d3-band{width:6.5mm}
+.cl .d3-main{padding:1mm 1.6mm 1mm;gap:.4mm}
+.cl .d3-sep{margin:.5mm -1.6mm}
+.cl-mid{display:flex;align-items:stretch;gap:1.5mm;flex-shrink:0}
+.cl-txt{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:.2mm}
+.cl-txt > [data-fit]{text-align:center;overflow:hidden;flex-shrink:0}
+.cl-per{width:27mm;flex:none;border:.5mm solid #000;border-radius:1.5mm;display:flex;flex-direction:column;align-items:stretch;justify-content:center;text-align:center;padding:.4mm .6mm;box-sizing:border-box;overflow:hidden}
+.cl-per span{font-size:8.5pt;font-weight:800;line-height:1.25;white-space:nowrap}
+.cl-per b{font-weight:900;line-height:1.1;white-space:nowrap;overflow:hidden}
+.cl-row{display:flex;justify-content:space-around;gap:3mm;font-weight:800;line-height:1.2;white-space:nowrap}
+.cl-note{font-weight:800;line-height:1.25;white-space:nowrap;border-top:.25mm dashed #000}
+.cl svg.bc{width:100%;flex:1 1 auto;min-height:7mm;max-height:none}
+.lpv{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.lpv figcaption{font-size:13px;font-weight:700;color:var(--muted)}
+/* the C168 prints this roll about 4 mm to the left: the whole label, unchanged, is drawn at 92% and further right on the page, so it lands in the middle of the paper */
+.blabel.cl:not(.rot) .cl-in{position:absolute;top:0;left:0;transform-origin:0 0;transform:translate(7.6mm,2mm) scale(.92)}
+.lsheet.prev .blabel.cl:not(.rot) .cl-in{transform:translate(4mm,2mm) scale(.92)}  /* on screen: as it looks on paper */
+.cl-cal{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;text-align:center}
+.cl-cal b{font-size:26pt;line-height:1}
+.cl-cal span{font-size:9pt}
+.lbl-adv{margin:6px 0 2px}
+.lbl-adv > summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 2px}
