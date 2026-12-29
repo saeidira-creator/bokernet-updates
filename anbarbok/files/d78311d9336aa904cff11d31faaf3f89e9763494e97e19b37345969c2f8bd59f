@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const view = $('#view');
 let ME = null;           // {user, version, days}
-const WEB_VERSION = '1.10.1'; // must match src/AnbarBok.csproj <Version>
+const WEB_VERSION = '1.11.3'; // must match src/AnbarBok.csproj <Version>
 let pickState = null;    // current picking screen state
 
 // ------------------------------------------------------------------ icons (inline, no files)
@@ -338,7 +338,7 @@ const NAV = [
   ['#/deliveries', 'تحویل‌ها و رسیدها', 'truck', null],
   ['#/check', 'کنترل با هلو', 'shield', ['control']],
   ['#/barcodes', 'بارکدها', 'barcode', ['control']],
-  ['#/labels', 'چاپ برچسب بارکد', 'print', ['labels']],
+  ['#/labels', 'چاپ برچسب کالا و کارتن', 'print', ['labels']],
   ['#/help', 'راهنمای کار', 'doc', null],
   ['', 'مدیریت', []],
   ['#/admin', 'کاربران و دسترسی‌ها', 'settings', []],
@@ -1532,6 +1532,7 @@ function pageHelp() {
     ${row('انبارگردانی', 'مسئول انبار انبارگردانی یک انبار را شروع می‌کند، انباردارها کالاها را اسکن و شمارش می‌کنند و در پایان «پایان و بستن» زده می‌شود. مغایرت با هلو گزارش می‌شود و اصلاح موجودی را حسابداری در هلو انجام می‌دهد.')}
     ${row('موجودی انبار', 'همان عدد هلو است. با زدن روی هر کالا بارکدها، کد صمت، محل قفسه و گردش کالا دیده می‌شود.')}
     ${row('چاپ برچسب کالا', 'برچسب ۵۰×۳۵ با لوگو، نام کالا، کد، کد صمت، بارکد و تاریخ. بارکد چاپی همان کد کالا در هلو است و اسکن آن در انباربوک کار می‌کند.')}
+    ${row('چاپ برچسب کارتن', 'در همان صفحه چاپ برچسب، «برچسب کارتن ۱۰۰×۵۰» را بزنید: لوگو، نام کالا، کد، کد صمت، بارکد، تاریخ و تعداد در کارتن. تعداد در کارتن از هلو می‌آید و می‌شود فقط برای همان چاپ عوضش کرد. اگر «اسکن کارتن کامل» روشن باشد، یک اسکن بارکد این برچسب به اندازه یک کارتن حساب می‌شود.')}
   </section>
   </div>
 
@@ -1775,7 +1776,7 @@ async function pageStock() {
   $('#lbl').onclick = () => {
     if (!list.length) return toast('فهرست خالی است');
     if (list.length > 500) return toast('بیشتر از ۵۰۰ کالا است؛ اول با جستجو یا فیلتر فهرست را کوتاه‌تر کنید', 5000);
-    addLabels(list); location.hash = '#/labels';
+    addLabels(list); setLblType('item'); location.hash = '#/labels';
   };
   yearPicker($('#syear'), () => { shown = 200; load(); });
   $('#csv').onclick = () => downloadCsv('stock-' + filter + (curYear() ? '-' + curYear() : ''), [['کد کالا', 'نام کالا', 'انبار', 'محل', 'موجودی', 'واحد', 'حداقل', 'حداکثر', 'بارکدها', 'کد صمت', 'تعداد در کارتن']].concat(list.map(a => [a.code, a.name, a.whName, a.loc, a.exist, a.unit, a.min, a.max, a.barcodes.join(' | '), a.samt || '', a.perCarton || ''])));
@@ -1801,9 +1802,10 @@ function articleDialog(a, onLoc) {
     <p class="err small" id="aerr"></p>
     <h3 style="margin:14px 0 6px;font-size:15px">گردش کالا (کاردکس از فاکتورهای هلو)</h3>
     <div class="table-wrap kardex" id="kdx" style="margin:0"><div class="empty">در حال خواندن از هلو…</div></div>
-    <div class="modal-actions"><button class="sec" id="aLbl">${ico('print')}چاپ برچسب</button><button class="sec" onclick="closeModal()">بستن</button></div>`);
+    <div class="modal-actions"><button class="sec" id="aLbl">${ico('print')}چاپ برچسب کالا</button><button class="sec" id="aLblC">${ico('box')}چاپ برچسب کارتن</button><button class="sec" onclick="closeModal()">بستن</button></div>`);
   $('#modalBox').classList.add('wide');
-  $('#aLbl').onclick = () => { addLabels([a]); closeModal(); location.hash = '#/labels'; };
+  $('#aLbl').onclick = () => { addLabels([a]); setLblType('item'); closeModal(); location.hash = '#/labels'; };
+  $('#aLblC').onclick = () => { addLabels([a], true); setLblType('ct'); closeModal(); location.hash = '#/labels'; };
   if (boss) $('#alocSave').onclick = async () => {
     try { await api('/api/locations', { body: { aCode: a.aCode, loc: $('#aloc').value.trim() } }); toast('محل کالا ذخیره شد'); if (onLoc) onLoc($('#aloc').value.trim()); closeModal(); }
     catch (e) { $('#aerr').textContent = e.message; }
@@ -2002,29 +2004,50 @@ function barcodeSvg(v, cls = '') {
 function labelValue(a) { const ok = x => x && code128(x); return ok(a.code) ? a.code : (a.barcodes || []).find(ok) || ''; }
 function getLabels() { try { return JSON.parse(sessionStorage.getItem('ab.labels') || '[]'); } catch (e) { return []; } }
 function setLabels(l) { try { sessionStorage.setItem('ab.labels', JSON.stringify(l)); } catch (e) { } }
-function addLabels(items) {
+/** The list is shared by item labels (count n) and carton labels (count nc, per = number in a carton from Holoo). */
+function addLabels(items, forCarton) {
   const l = getLabels();
-  items.forEach(a => { const e = l.find(x => x.aCode === a.aCode); if (e) { e.n += 1; if (a.samt) e.samt = a.samt; } else l.push({ aCode: a.aCode, code: a.code, name: a.name, bc: labelValue(a), wh: a.whName || '', loc: a.loc || '', samt: a.samt || '', n: 1 }); });
+  items.forEach(a => {
+    const e = l.find(x => x.aCode === a.aCode);
+    if (!e) { l.push({ aCode: a.aCode, code: a.code, name: a.name, bc: labelValue(a), wh: a.whName || '', loc: a.loc || '', samt: a.samt || '', per: a.perCarton || 0, unit: a.unit || '', n: 1, nc: 1 }); return; }
+    if (forCarton) e.nc = (e.nc || 0) + 1; else e.n += 1;
+    if (a.samt) e.samt = a.samt;
+    if (!e.perM && a.perCarton != null) e.per = a.perCarton;   // perM = typed by hand for this print
+    if (a.unit) e.unit = a.unit;
+  });
   setLabels(l); toast(`${fa(items.length)} کالا به فهرست برچسب اضافه شد`);
 }
+function lblType() { try { return sessionStorage.getItem('ab.lbltype') === 'ct' ? 'ct' : 'item'; } catch (e) { return 'item'; } }
+function setLblType(v) { try { sessionStorage.setItem('ab.lbltype', v); } catch (e) { } }
 // [width, height] in mm. 50x35 = the company's item label (50 wide, 35 high).
-const LABEL_SIZES = { '50x35': [50, 35], '50x25': [50, 25], '40x30': [40, 30], '60x40': [60, 40], '38x25': [38, 25], '100x50': [100, 50], 'A4': [70, 37.1] };
-async function pageLabels() {
+const LABEL_SIZES = { '50x35': [50, 35], '50x25': [50, 25], '40x30': [40, 30], '60x40': [60, 40], '38x25': [38, 25], '100x50': [100, 50], '50x100': [50, 100], 'A4': [70, 37.1] };
+const LABEL_MAX = 9999;   // most copies of one label
+const LABEL_PART = 2016;  // a browser gets very slow above ~1000 pages in one print, so more labels go to the printer in parts (2016 = full rows and full A4 sheets)
+async function pageLabels(wh0 = '') {
   const today = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/[^\d/]/g, '');
-  const opt = (() => { try { return Object.assign({ size: '50x35', design: 'dz', name: true, loc: false, wh: false, company: false, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true, cols: 2, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 }, JSON.parse(localStorage.getItem('ab.lblopt') || '{}')); } catch (e) { return { size: '50x35', design: 'dz', name: true, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true }; } })();
+  const ct = lblType() === 'ct', optKey = ct ? 'ab.lblct' : 'ab.lblopt';   // carton labels keep their own settings (other roll, other printer)
+  const defs = ct ? { v: 4, size: '100x50', design: 'ct', brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true, per: true, cols: 1, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 }
+    : { size: '50x35', design: 'dz', name: true, loc: false, wh: false, company: false, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true, cols: 2, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 };
+  const opt = (() => { try { return Object.assign({}, defs, JSON.parse(localStorage.getItem(optKey) || '{}')); } catch (e) { return defs; } })();
   if (opt.v !== 4) { opt.v = 4; opt.size = '50x35'; }
-  if (opt.cols == null) Object.assign(opt, { cols: 2, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 });   // roll with 2 labels side by side   // the company's item label: 50 wide x 35 high
+  if (opt.cols == null) Object.assign(opt, { cols: 2, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 });   // roll with 2 labels side by side
+  const cnt = x => ct ? (x.nc == null ? 1 : x.nc) : x.n;
+  let ctNote = '';   // free text on the carton labels of this print
   let lblDate = today;   // date printed on the label: today by default, can be changed for this print
   let ps = {}; try { ps = await api('/api/print-settings'); } catch (e) { }
-  view.innerHTML = pageHead('چاپ برچسب بارکد', 'برای کالاهای بدون بارکد یا قفسه‌ها برچسب چاپ کنید؛ بارکد همان «کد کالا»ی هلو است و اسکن آن در انباربوک کار می‌کند.',
-      `<button class="gold" id="lp">${ico('print')}چاپ برچسب‌ها</button>`) + `
+  view.innerHTML = pageHead(ct ? 'چاپ برچسب کارتن' : 'چاپ برچسب کالا', ct ? 'برچسب ۱۰۰×۵۰ برای روی کارتن: نام، کد، بارکد، کد صمت و تعداد در کارتن. برای کارتن‌های یک تحویل، از دکمه «برگه و برچسب کارتن‌ها» در همان تحویل استفاده کنید.'
+      : 'برای کالاهای بدون بارکد یا قفسه‌ها برچسب چاپ کنید؛ بارکد همان «کد کالا»ی هلو است و اسکن آن در انباربوک کار می‌کند.',
+      `<button class="gold" id="lp">${ico('print')}${ct ? 'چاپ برچسب کارتن‌ها' : 'چاپ برچسب‌ها'}</button>`) + `
+  <div class="noprint" style="margin-bottom:12px"><div class="seg" id="lseg"><button type="button" data-lt="item" class="${ct ? '' : 'on'}">برچسب کالا</button><button type="button" data-lt="ct" class="${ct ? 'on' : ''}">برچسب کارتن ۱۰۰×۵۰</button></div></div>
   <div class="card noprint">
     <div class="card-head">
       <div class="search">${ico('search')}<input id="lq" placeholder="افزودن کالا: بارکد را اسکن کنید یا نام / کد را بنویسید و Enter"></div>
+      <label class="check">انبار: <select id="lwh" title="جستجوی کالا فقط در این انبار"><option value="">همه انبارها</option></select></label>
       <label class="check">اندازه: <select id="ls">
+        ${ct ? '<option value="100x50">۱۰۰×۵۰ — عرض رول ۱۰۰، ارتفاع ۵۰</option><option value="50x100">۵۰×۱۰۰ — عرض رول ۵۰، ارتفاع ۱۰۰ (چاپ چرخیده)</option></select></label>' : `
         <option value="50x35">برچسب کالا ۵۰×۳۵ (عرض ۵۰، ارتفاع ۳۵)</option>
-        <option value="100x50">۱۰۰×۵۰ — عرض ۱۰۰، ارتفاع ۵۰</option><option value="50x25">لیبل‌پرینتر ۵۰×۲۵ میلی‌متر</option><option value="40x30">لیبل‌پرینتر ۴۰×۳۰</option><option value="38x25">لیبل‌پرینتر ۳۸×۲۵</option><option value="60x40">لیبل‌پرینتر ۶۰×۴۰</option><option value="A4">برگه A4 (۳×۸ برچسب)</option></select></label>
-      <label class="check">طرح: <select id="ld"><option value="dz">طرح دوستان (لوگو، نام، کد، کد صمت، بارکد، تاریخ)</option><option value="simple">ساده</option></select></label>
+        <option value="100x50">۱۰۰×۵۰ — عرض ۱۰۰، ارتفاع ۵۰</option><option value="50x25">لیبل‌پرینتر ۵۰×۲۵ میلی‌متر</option><option value="40x30">لیبل‌پرینتر ۴۰×۳۰</option><option value="38x25">لیبل‌پرینتر ۳۸×۲۵</option><option value="60x40">لیبل‌پرینتر ۶۰×۴۰</option><option value="A4">برگه A4 (۳×۸ برچسب)</option></select></label>`}
+      <label class="check" ${ct ? 'hidden' : ''}>طرح: <select id="ld"><option value="dz">طرح دوستان (لوگو، نام، کد، کد صمت، بارکد، تاریخ)</option><option value="simple">ساده</option>${ct ? '<option value="ct">کارتن</option>' : ''}</select></label>
       <button class="ghost sm" id="lclr">${ico('x')}خالی کردن فهرست</button>
     </div>
     <div class="row lbl-opts">
@@ -2033,6 +2056,8 @@ async function pageLabels() {
         <label class="check"><input type="checkbox" id="oBig"> کد درشت</label>
         <label class="check"><input type="checkbox" id="oSamt"> کد صمت</label>
         <label class="check"><input type="checkbox" id="oDate"> تاریخ: <input id="oDateV" dir="ltr" maxlength="12" style="width:110px"></label></span>
+      ${ct ? `<label class="check"><input type="checkbox" id="oPer"> تعداد در کارتن</label>
+        <label class="check">توضیح: <input id="oNote" maxlength="60" style="width:220px" placeholder="مثلا: شکستنی"></label>` : ''}
       <span class="simple-only"><label class="check"><input type="checkbox" id="oName"> نام کالا</label>
         <label class="check"><input type="checkbox" id="oLoc"> محل</label>
         <label class="check"><input type="checkbox" id="oWh"> انبار</label>
@@ -2057,14 +2082,17 @@ async function pageLabels() {
   $('#ls').value = opt.size; $('#ld').value = opt.design; $('#oName').checked = !!opt.name; $('#oLoc').checked = !!opt.loc; $('#oWh').checked = !!opt.wh; $('#oCo').checked = !!opt.company;
   $('#oLogo').checked = !!opt.logo; $('#oBrand').value = opt.brand || ''; $('#oBig').checked = !!opt.big; $('#oSamt').checked = !!opt.samt; $('#oDate').checked = !!opt.date; $('#oDateV').value = lblDate;
   $('#oCols').value = String(opt.cols); $('#oGap').value = opt.gap; $('#oOx').value = opt.ox; $('#oOy').value = opt.oy; $('#oSc').value = opt.sc; $('#oPw').value = opt.pw || '';
+  if (ct) { $('#oPer').checked = !!opt.per; $('#oPer').onchange = $('#oNote').oninput = () => saveOpt(); }
+  $$('#lseg [data-lt]').forEach(b => b.onclick = () => { if (b.dataset.lt !== lblType()) { setLblType(b.dataset.lt); pageLabels($('#lwh').value); } });
   const saveOpt = () => {
+    if (ct) { opt.per = $('#oPer').checked; ctNote = $('#oNote').value.trim(); }
     opt.size = $('#ls').value; opt.design = $('#ld').value; opt.name = $('#oName').checked; opt.loc = $('#oLoc').checked; opt.wh = $('#oWh').checked; opt.company = $('#oCo').checked;
     opt.logo = $('#oLogo').checked; opt.brand = $('#oBrand').value.trim(); opt.big = $('#oBig').checked; opt.samt = $('#oSamt').checked; opt.date = $('#oDate').checked;
     const num = (id, d, lo, hi) => { const v = parseFloat(String($('#' + id).value).replace(',', '.')); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
     opt.cols = +$('#oCols').value === 1 ? 1 : 2; opt.gap = num('oGap', 2, 0, 20); opt.ox = num('oOx', 0, -30, 30); opt.oy = num('oOy', 0, -20, 20);
     opt.sc = num('oSc', 100, 50, 150); opt.pw = num('oPw', 0, 0, 300);
     lblDate = $('#oDateV').value.trim();
-    try { localStorage.setItem('ab.lblopt', JSON.stringify(opt)); } catch (e) { } draw();
+    try { localStorage.setItem(optKey, JSON.stringify(opt)); } catch (e) { } draw();
   };
   ['ls', 'ld', 'oName', 'oLoc', 'oWh', 'oCo', 'oLogo', 'oBig', 'oSamt', 'oDate'].forEach(id => $('#' + id).onchange = saveOpt);
   ['oBrand', 'oDateV'].forEach(id => $('#' + id).oninput = saveOpt);
@@ -2087,7 +2115,23 @@ async function pageLabels() {
         <div class="d3-code ltr" data-fit="18,8,0.9" data-spread="0.3">${esc(l.bc || l.code)}</div>
       </div>
     </div>`;
-  const one = l => opt.design === 'dz' ? dz(l) : `<div class="blabel fitbox">
+  // carton label, always drawn 100 wide x 50 high (turned a quarter for a 50 mm wide roll)
+  const cart = l => `<div class="blabel cl ${opt.size === '50x100' ? 'rot' : ''}"><div class="cl-in fitbox">
+      ${opt.date && lblDate ? `<div class="d3-band"><span data-fit="16,8,0" data-vert>${faD(lblDate)}</span></div>` : ''}
+      <div class="d3-main">
+        ${opt.logo || opt.brand ? `<div class="d3-head" data-fit="22,12,0.6"><span class="dz-brand">${opt.logo ? '<img src="img/doostan-mark.png" alt="">' : ''}${opt.brand ? `<b>${esc(opt.brand)}</b>` : ''}</span></div><i class="d3-sep s1"></i>` : ''}
+        <div class="cl-mid">
+          <div class="cl-txt"><div class="d3-name" data-fit="20,9,0.4">${esc(l.name)}</div>
+            ${opt.big ? `<div class="d3-big" data-fit="28,12,0.8">${faD(l.bc || l.code)}</div>` : ''}</div>
+          ${opt.per && l.per > 0 ? `<div class="cl-per"><span>تعداد در کارتن</span><b data-fit="38,12,0.6">${fa(l.per)}</b><span>${esc(l.unit || 'عدد')}</span></div>` : ''}
+        </div>
+        <i class="d3-sep s2"></i>
+        ${opt.samt && l.samt ? `<div class="cl-row" data-fit="15,8,0.8"><span>${faD(l.samt)}</span></div>` : ''}
+        ${l.bc ? barcodeSvg(l.bc) : '<div class="l-nobc">این کد قابل چاپ به‌صورت بارکد نیست</div>'}
+        <div class="d3-code ltr" data-fit="18,9,0.9" data-spread="0.3">${esc(l.bc || l.code)}</div>
+        ${ctNote ? `<div class="cl-note" data-fit="13,7,0.8">${esc(ctNote)}</div>` : ''}
+      </div></div></div>`;
+  const one = l => ct ? cart(l) : opt.design === 'dz' ? dz(l) : `<div class="blabel fitbox">
       ${opt.company && ps.printCompany ? `<div class="l-co" data-fit="12,5">${esc(ps.printCompany)}</div>` : ''}
       ${opt.name ? `<div class="l-name" data-fit="16,5.5">${esc(l.name)}</div>` : ''}
       ${l.bc ? barcodeSvg(l.bc) : '<div class="l-nobc">این کد قابل چاپ به‌صورت بارکد نیست</div>'}
@@ -2095,14 +2139,16 @@ async function pageLabels() {
     </div>`;
   function draw() {
     const l = getLabels();
-    const total = l.reduce((s, x) => s + (x.n || 0), 0);
-    $('#lcount').textContent = fa(total) + ' برچسب';
-    $$('.dz-only').forEach(x => x.hidden = opt.design !== 'dz'); $$('.simple-only').forEach(x => x.hidden = opt.design === 'dz');
-    $('#llist').innerHTML = l.length ? `<table><thead><tr><th>کد کالا</th><th>نام کالا</th><th>انبار</th><th>بارکد چاپی</th><th>کد صمت</th><th>تعداد برچسب</th><th></th></tr></thead><tbody>
+    const total = l.reduce((s, x) => s + (cnt(x) || 0), 0);
+    $('#lcount').textContent = fa(total) + ' برچسب' + (total > l.filter(x => cnt(x) > 0).length ? ' — از هر کالا فقط یک نمونه نشان داده می‌شود؛ همه چاپ می‌شوند' : '') + (total > LABEL_PART ? ` (در ${fa(Math.ceil(total / LABEL_PART))} بخش)` : '');
+    $$('.dz-only').forEach(x => x.hidden = opt.design === 'simple'); $$('.simple-only').forEach(x => x.hidden = opt.design !== 'simple');
+    $('#llist').innerHTML = l.length ? `<table><thead><tr><th>کد کالا</th><th>نام کالا</th><th>انبار</th><th>بارکد چاپی</th><th>کد صمت</th>${ct ? '<th>تعداد در کارتن</th><th>چند برچسب (کارتن)</th>' : '<th>تعداد برچسب</th>'}<th></th></tr></thead><tbody>
       ${l.map((x, i) => `<tr><td class="num"><span class="ltr">${esc(x.code)}</span></td><td>${esc(x.name)}</td><td>${whTag(x.wh)}</td><td class="num"><span class="ltr">${esc(x.bc || '—')}</span></td><td class="small"><span class="ltr">${esc(x.samt || '—')}</span></td>
-        <td><input type="number" min="0" max="999" value="${x.n}" data-n="${i}" style="width:80px"></td><td><button class="ghost sm" data-rm="${i}">${ico('x')}</button></td></tr>`).join('')}</tbody></table>`
+        ${ct ? `<td><input type="number" min="0" value="${x.per > 0 ? x.per : ''}" data-per="${i}" placeholder="${x.per == null ? '…' : 'ندارد'}" title="از هلو خوانده می‌شود؛ تغییر آن فقط برای همین چاپ است" style="width:100px">${x.per > 0 || x.per == null ? '' : ' <span class="badge b-warn">در هلو تعریف نشده</span>'}</td>` : ''}
+        <td><input type="number" min="0" max="${LABEL_MAX}" value="${cnt(x)}" data-n="${i}" style="width:100px"></td><td><button class="ghost sm" data-rm="${i}">${ico('x')}</button></td></tr>`).join('')}</tbody></table>`
       : emptyBox('فهرست خالی است. از بالا کالا را اسکن یا جستجو کنید، یا از «موجودی انبار» گزینه «برچسب برای این فهرست» / «چاپ برچسب» را بزنید.', 'barcode');
-    $$('#llist [data-n]').forEach(inp => inp.onchange = () => { const ll = getLabels(); ll[+inp.dataset.n].n = Math.max(0, Math.min(999, +inp.value || 0)); setLabels(ll); draw(); });
+    $$('#llist [data-n]').forEach(inp => inp.onchange = () => { const ll = getLabels(); ll[+inp.dataset.n][ct ? 'nc' : 'n'] = Math.max(0, Math.min(LABEL_MAX, Math.floor(+inp.value || 0))); setLabels(ll); draw(); });
+    $$('#llist [data-per]').forEach(inp => inp.onchange = () => { const ll = getLabels(), x = ll[+inp.dataset.per]; x.per = Math.max(0, Math.min(999999, +inp.value || 0)); x.perM = true; setLabels(ll); draw(); });
     $$('#llist [data-rm]').forEach(b => b.onclick = () => { const ll = getLabels(); ll.splice(+b.dataset.rm, 1); setLabels(ll); draw(); });
     const [w, h] = LABEL_SIZES[opt.size] || LABEL_SIZES['50x35'];
     const roll = opt.size !== 'A4', cols = roll ? opt.cols : 1, gap = cols > 1 ? opt.gap : 0;
@@ -2111,24 +2157,30 @@ async function pageLabels() {
     $('#lpaper').textContent = roll ? `اندازه کاغذ در تنظیمات چاپگر: عرض ${fa(pw)} × ارتفاع ${fa(h)} میلی‌متر` : '';
     const cls = (opt.size === 'A4' ? 'a4' : 'roll') + (h > w ? ' por' : '');
     // one label per item is sized first, then copied as many times as needed (same text = same sizes)
-    const items = l.filter(x => x.n > 0);
+    const items = l.filter(x => cnt(x) > 0);
     $('#lprev').innerHTML = `<div class="lsheet prev ${cls}" style="--lw:${w}mm;--lh:${h}mm">${items.map(one).join('') || '<span class="muted small">—</span>'}</div>`;
-    $('#lprint').innerHTML = '';
+    $('#lprint').innerHTML = ''; draw.fill = null;
     const token = (draw.t = (draw.t || 0) + 1);
     whenFonts(() => {
       if (token !== draw.t || !$('#lprev')) return;
       fitText($('#lprev'));
       const sized = $$('#lprev .blabel').map(e => e.outerHTML);
-      const all = []; items.forEach((x, i) => { for (let k = 0; k < x.n; k++) all.push(sized[i]); });
-      let html = all.join('');
-      if (roll) {   // one page = one row across the roll; the first label of each row goes on the right
+      const make = (from, to) => {
+        let all = []; items.forEach((x, i) => { for (let k = 0; k < cnt(x) && all.length < to; k++) all.push(sized[i]); });
+        all = all.slice(from);
+        if (!roll) return all.join('');
+        // one page = one row across the roll; the first label of each row goes on the right
         const rows = []; for (let i = 0; i < all.length; i += cols) rows.push(all.slice(i, i + cols));
-        html = rows.map(r => `<div class="lrow"><div class="lrow-in">${r.join('')}${'<div class="blabel lblank"></div>'.repeat(cols - r.length)}</div></div>`).join('');
-      }
+        return rows.map(r => `<div class="lrow"><div class="lrow-in">${r.join('')}${'<div class="blabel lblank"></div>'.repeat(cols - r.length)}</div></div>`).join('');
+      };
+      // preview: one sample of each item with its count, never all copies
+      const html = items.slice(0, 60).map((x, i) => `<figure class="lpv">${sized[i]}<figcaption>${fa(cnt(x))} برچسب</figcaption></figure>`).join('') + (items.length > 60 ? `<span class="muted small">و ${fa(items.length - 60)} کالای دیگر</span>` : '');
       const vars = `--lw:${w}mm;--lh:${h}mm;--lgap:${gap}mm;--lpw:${pw}mm;--lox:${opt.ox}mm;--loy:${opt.oy}mm;--lsc:${opt.sc / 100}`;
       $('#lprev .lsheet').innerHTML = html || '<span class="muted small">—</span>';
       $('#lprev .lsheet').setAttribute('style', vars);
-      $('#lprint').innerHTML = `<div class="lsheet ${cls}" style="${vars}">${html}</div>`;
+      // thousands of labels are only put on the page at the moment of printing, so the page stays fast
+      const fill = (from = 0, to = Infinity) => { const b = $('#lprint'); if (b) b.innerHTML = `<div class="lsheet ${cls}" style="${vars}">${make(from, to)}</div>`; };
+      if (total <= 300) { fill(); draw.total = 0; } else { $('#lprint').innerHTML = `<div class="lsheet ${cls}" style="${vars}"></div>`; draw.fill = fill; draw.total = total; }
     });
     let st = $('#pageSize'); if (!st) { st = document.createElement('style'); st.id = 'pageSize'; document.head.appendChild(st); }
     st.textContent = opt.size === 'A4' ? '@page{size:A4 portrait;margin:0}' : `@page{size:${pw}mm ${h}mm;margin:0}`;
@@ -2141,25 +2193,74 @@ async function pageLabels() {
     const ticks = n => Array.from({ length: Math.floor(n) + 1 }, (_, i) => `<i style="left:${i}mm" class="${i % 5 ? '' : 'b'}">${i % 10 || !i ? '' : `<em>${i}</em>`}</i>`).join('');
     const box = k => `<div class="blabel lcal"><div class="lcal-r">${ticks(p.w)}</div><b>${fa(k)}</b><span>کادر باید دقیقا روی لبه برچسب باشد</span></div>`;
     const sheet = $('#lprint .lsheet'); if (!sheet) return;
-    const keep = sheet.innerHTML;
+    const keep = sheet.innerHTML, fill = draw.fill; draw.fill = null;
     sheet.innerHTML = `<div class="lrow"><div class="lrow-in">${Array.from({ length: p.cols }, (_, i) => box(i + 1)).join('')}</div></div>`;
-    const back = () => { sheet.innerHTML = keep; window.removeEventListener('afterprint', back); };
+    const back = () => { sheet.innerHTML = keep; draw.fill = draw.fill || fill; window.removeEventListener('afterprint', back); };
     window.addEventListener('afterprint', back); window.print();
   };
-  $('#lp').onclick = () => { if (!getLabels().some(x => x.n > 0)) return toast('برچسبی برای چاپ نیست'); window.print(); };
-  $('#lq').onkeydown = async e => {
-    if (e.key !== 'Enter') return;
-    const q = $('#lq').value.trim(); if (!q) return;
-    try {
-      const found = await api('/api/articles?q=' + encodeURIComponent(q));
-      if (found.length === 1) { addLabels(found); $('#lq').value = ''; $('#lfound').innerHTML = ''; beepOk(); draw(); return; }
-      $('#lfound').innerHTML = found.length ? `<div class="found">${found.slice(0, 30).map((a, i) => `<button class="sec sm" data-f="${i}">${esc(a.name)} <span class="ltr muted">${esc(a.code)}</span> ${whTag(a.whName)}</button>`).join('')}</div>` : '<p class="err small">کالایی پیدا نشد</p>';
-      $$('#lfound [data-f]').forEach(b => b.onclick = () => { addLabels([found[+b.dataset.f]]); draw(); });
-    } catch (er) { toast(er.message); }
-    $('#lq').select();
+  let parting = false;   // the print button is filling the page itself
+  const printPart = k => {
+    const parts = Math.ceil(draw.total / LABEL_PART), b = $('#lp');
+    b.disabled = true; toast(parts > 1 ? `در حال آماده کردن بخش ${fa(k + 1)} از ${fa(parts)}…` : 'در حال آماده کردن برچسب‌ها…', 5000);
+    setTimeout(() => {
+      if ($('#lprint') !== host || !draw.fill) { b.disabled = false; return; }
+      parting = true;
+      try { draw.fill(k * LABEL_PART, (k + 1) * LABEL_PART); window.print(); } finally { parting = false; b.disabled = false; }
+      if (parts < 2) return;
+      const last = k + 1 >= parts, from = k * LABEL_PART + 1, to = Math.min(draw.total, (k + 1) * LABEL_PART);
+      modal(`<h2>چاپ برچسب‌ها: بخش ${fa(k + 1)} از ${fa(parts)}</h2>
+        <p>برچسب‌های ${fa(from)} تا ${fa(to)} از ${fa(draw.total)} به پنجره چاپ فرستاده شد.${last ? ' این بخش آخر بود.' : ''}</p>
+        <div class="modal-actions">${last ? '' : `<button class="gold" id="lpNext">${ico('print')}چاپ بخش ${fa(k + 2)}</button>`}
+          <button class="sec" id="lpAgain">${ico('refresh')}چاپ دوباره همین بخش</button><button class="sec" onclick="closeModal()">${last ? 'پایان' : 'توقف'}</button></div>`);
+      if ($('#lpNext')) $('#lpNext').onclick = () => { closeModal(); printPart(k + 1); };
+      $('#lpAgain').onclick = () => { closeModal(); printPart(k); };
+    }, 80);
   };
+  $('#lp').onclick = () => {
+    const list = getLabels().filter(x => cnt(x) > 0);
+    if (!list.length) return toast('برچسبی برای چاپ نیست');
+    const go = () => { if (draw.fill) printPart(0); else window.print(); };
+    const no = ct && opt.per ? list.filter(x => !(x.per > 0)) : [];
+    if (!no.length) return go();
+    modal(`<h2>تعداد در کارتن مشخص نیست</h2><p>برای ${fa(no.length)} کالا تعداد در کارتن در هلو تعریف نشده است: ${no.slice(0, 5).map(x => esc(x.name)).join('، ')}${no.length > 5 ? ' و …' : ''}.</p>
+      <p class="small muted">می‌توانید تعداد را در همین فهرست بنویسید، یا بدون آن چاپ کنید.</p>
+      <div class="modal-actions"><button class="gold" onclick="closeModal()">برمی‌گردم و می‌نویسم</button><button class="sec" id="lpNoPer">${ico('print')}چاپ بدون تعداد</button></div>`);
+    $('#lpNoPer').onclick = () => { closeModal(); go(); };
+  };
+  // Ctrl+P in the browser: all labels in one go
+  const host = $('#lprint'), before = () => { if ($('#lprint') !== host) return window.removeEventListener('beforeprint', before); if (draw.fill && !parting) draw.fill(); };
+  window.addEventListener('beforeprint', before);
+  // item search; the warehouse filter starts on "all" (the same code exists in several warehouses)
+  const find = async pick => {
+    const q = $('#lq').value.trim(), w = $('#lwh').value; if (!q) { $('#lfound').innerHTML = ''; return; }
+    const run = (find.t = (find.t || 0) + 1);
+    try {
+      const all = await api('/api/articles?q=' + encodeURIComponent(q) + (w ? '&wh=' + encodeURIComponent(w) : ''));
+      if (run !== find.t || !$('#lfound')) return;   // an older answer
+      const found = w ? all.filter(a => a.wh === w) : all;
+      if (pick && found.length === 1) { addLabels(found, ct); $('#lq').value = ''; $('#lfound').innerHTML = ''; beepOk(); draw(); return; }
+      $('#lfound').innerHTML = found.length ? `<div class="small muted" style="margin:6px 0">${found.length >= 60 ? 'بیش از ' + fa(60) : fa(found.length)} کالا پیدا شد${found.length > 30 ? '؛ ۳۰ تای اول نشان داده شده' : ''}${found.length > 5 ? (w ? '؛ برای کمتر شدن، کد یا نام کامل‌تر بنویسید.' : '؛ برای کمتر شدن، انبار را انتخاب کنید یا کد را کامل‌تر بنویسید.') : ''}</div>
+        <div class="found">${found.slice(0, 30).map((a, i) => `<button class="sec sm" data-f="${i}">${esc(a.name)} <span class="ltr muted">${esc(a.code)}</span> ${whTag(a.whName)}</button>`).join('')}</div>`
+        : `<p class="err small">${w ? 'در این انبار کالایی پیدا نشد' : 'کالایی پیدا نشد'}</p>`;
+      $$('#lfound [data-f]').forEach(b => b.onclick = () => { addLabels([found[+b.dataset.f]], ct); draw(); });
+    } catch (er) { toast(er.message); }
+  };
+  $('#lq').onkeydown = async e => { if (e.key !== 'Enter') return; await find(true); if ($('#lq')) $('#lq').select(); };
+  $('#lwh').onchange = () => { find(false); $('#lq').focus(); };
+  api('/api/warehouses').then(ws => { const el = $('#lwh'); if (!el || $('#lprint') !== host) return;
+    el.innerHTML = '<option value="">همه انبارها</option>' + ws.map(w => `<option value="${esc(w.code)}">${esc(w.name)}</option>`).join('');
+    if (ws.some(w => w.code === wh0)) el.value = wh0; }).catch(() => { });
   draw();
   $('#lq').focus();
+  // items that were put in the list without the number in a carton: read it from Holoo now
+  if (ct) (async () => {
+    for (const x of getLabels().filter(x => x.per == null)) {
+      let a = null; try { a = (await api('/api/articles?q=' + encodeURIComponent(x.code))).find(y => y.aCode === x.aCode); } catch (e) { return; }
+      if ($('#lprint') !== host) return;
+      const ll = getLabels(), y = ll.find(z => z.aCode === x.aCode); if (!y || y.per != null) continue;
+      y.per = a ? a.perCarton || 0 : 0; if (a) y.unit = a.unit || ''; setLabels(ll); draw();
+    }
+  })();
 }
 
 // ------------------------------------------------------------------ barcode report
@@ -2848,9 +2949,9 @@ async function pageRawTransfer(idOrNew, newDir) {
     </div>`;
     if (t.status === 'done' && $('#rlbl')) $('#rlbl').onclick = () => {
       const l0 = getLabels();
-      lines.forEach(l => { const s = info[l.aCode] || {}; const a = { aCode: l.aCode, code: l.code, name: l.name, barcodes: s.barcodes || [], samt: s.samt, whName: s.whName }; const e = l0.find(x => x.aCode === l.aCode);
-        const n = Math.max(1, Math.round(l.qty)); if (e) e.n += n; else l0.push({ aCode: a.aCode, code: a.code, name: a.name, bc: labelValue(a), wh: a.whName || '', loc: '', samt: a.samt || '', n }); });
-      setLabels(l0); location.hash = '#/labels';
+      lines.forEach(l => { const s = info[l.aCode] || {}; const a = { aCode: l.aCode, code: l.code, name: l.name, barcodes: s.barcodes || [], samt: s.samt, whName: s.whName }, per = s.perCarton || 0; const e = l0.find(x => x.aCode === l.aCode);
+        const n = Math.max(1, Math.round(l.qty)), nc = per > 0 ? Math.max(1, Math.floor(l.qty / per + 1e-6)) : 1; if (e) { e.n += n; e.nc = (e.nc || 0) + nc; } else l0.push({ aCode: a.aCode, code: a.code, name: a.name, bc: labelValue(a), wh: a.whName || '', loc: '', samt: a.samt || '', per, unit: s.unit || '', n, nc }); });
+      setLabels(l0); setLblType('item'); location.hash = '#/labels';
     };
     if (!editable) return;
     $('#rdir').value = t.dir; $('#rdir').onchange = () => { t.dir = $('#rdir').value; draw(); };
