@@ -5,7 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const view = $('#view');
 let ME = null;           // {user, version, days}
-const WEB_VERSION = '1.11.1'; // must match src/AnbarBok.csproj <Version>
+const WEB_VERSION = '1.11.6'; // must match src/AnbarBok.csproj <Version>
 let pickState = null;    // current picking screen state
 
 // ------------------------------------------------------------------ icons (inline, no files)
@@ -2023,13 +2023,14 @@ function setLblType(v) { try { sessionStorage.setItem('ab.lbltype', v); } catch 
 const LABEL_SIZES = { '50x35': [50, 35], '50x25': [50, 25], '40x30': [40, 30], '60x40': [60, 40], '38x25': [38, 25], '100x50': [100, 50], '50x100': [50, 100], 'A4': [70, 37.1] };
 const LABEL_MAX = 9999;   // most copies of one label
 const LABEL_PART = 2016;  // a browser gets very slow above ~1000 pages in one print, so more labels go to the printer in parts (2016 = full rows and full A4 sheets)
-async function pageLabels() {
+async function pageLabels(wh0 = '') {
   const today = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/[^\d/]/g, '');
   const ct = lblType() === 'ct', optKey = ct ? 'ab.lblct' : 'ab.lblopt';   // carton labels keep their own settings (other roll, other printer)
-  const defs = ct ? { v: 4, size: '100x50', design: 'ct', brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true, per: true, cols: 1, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 }
+  const defs = ct ? { v: 6, size: '100x50', design: 'ct', brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true, per: true, cols: 1, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 }
     : { size: '50x35', design: 'dz', name: true, loc: false, wh: false, company: false, brand: 'DOOSTAN', logo: true, samt: true, big: true, date: true, cols: 2, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 };
-  const opt = (() => { try { return Object.assign({}, defs, JSON.parse(localStorage.getItem(optKey) || '{}')); } catch (e) { return defs; } })();
-  if (opt.v !== 4) { opt.v = 4; opt.size = '50x35'; }
+  const opt = (() => { try { return Object.assign({}, defs, ct ? { v: 0 } : {}, JSON.parse(localStorage.getItem(optKey) || '{}')); } catch (e) { return defs; } })();
+  if (ct) { if (opt.v !== 6) Object.assign(opt, { v: 6, cols: 1, ox: 0, oy: 0, pw: 0, sc: 100 }); }   // corrections made for the old printer are dropped
+  else if (opt.v !== 4) { opt.v = 4; opt.size = '50x35'; }
   if (opt.cols == null) Object.assign(opt, { cols: 2, gap: 2, ox: 0, oy: 0, pw: 0, sc: 100 });   // roll with 2 labels side by side
   const cnt = x => ct ? (x.nc == null ? 1 : x.nc) : x.n;
   let ctNote = '';   // free text on the carton labels of this print
@@ -2042,6 +2043,7 @@ async function pageLabels() {
   <div class="card noprint">
     <div class="card-head">
       <div class="search">${ico('search')}<input id="lq" placeholder="افزودن کالا: بارکد را اسکن کنید یا نام / کد را بنویسید و Enter"></div>
+      <label class="check">انبار: <select id="lwh" title="جستجوی کالا فقط در این انبار"><option value="">همه انبارها</option></select></label>
       <label class="check">اندازه: <select id="ls">
         ${ct ? '<option value="100x50">۱۰۰×۵۰ — عرض رول ۱۰۰، ارتفاع ۵۰</option><option value="50x100">۵۰×۱۰۰ — عرض رول ۵۰، ارتفاع ۱۰۰ (چاپ چرخیده)</option></select></label>' : `
         <option value="50x35">برچسب کالا ۵۰×۳۵ (عرض ۵۰، ارتفاع ۳۵)</option>
@@ -2062,7 +2064,8 @@ async function pageLabels() {
         <label class="check"><input type="checkbox" id="oWh"> انبار</label>
         <label class="check"><input type="checkbox" id="oCo"> نام شرکت</label></span>
     </div>
-    <div class="row lbl-opts roll-only lbl-cal">
+    <details class="roll-only lbl-adv"><summary>تنظیمات چاپگر (در حالت عادی نیازی به تغییر نیست)</summary>
+    <div class="row lbl-opts lbl-cal">
       <label class="check">ستون رول: <select id="oCols"><option value="1">تک‌ردیف (۱ برچسب در عرض)</option><option value="2">دوردیف (۲ برچسب کنار هم)</option></select></label>
       <label class="check cols2">فاصله دو برچسب: <input id="oGap" type="number" step="0.5" min="0" max="20" dir="ltr" style="width:70px"> mm</label>
       <label class="check" title="مثبت = به راست، منفی = به چپ">جابجایی افقی: <input id="oOx" type="number" step="0.5" min="-30" max="30" dir="ltr" style="width:70px"> mm <span class="small muted">(+ راست)</span></label>
@@ -2071,7 +2074,7 @@ async function pageLabels() {
       <label class="check" title="خالی = خودکار (مجموع عرض برچسب‌ها و فاصله)">عرض کاغذ: <input id="oPw" type="number" step="0.5" min="0" max="300" dir="ltr" style="width:80px" placeholder="خودکار"> mm</label>
       <button class="ghost sm" id="lcal">${ico('print')}چاپ تست تنظیم</button>
       <span class="small muted" id="lpaper"></span>
-    </div>
+    </div></details>
     <div id="lfound"></div>
     <div class="table-wrap" id="llist"></div>
   </div>
@@ -2082,7 +2085,7 @@ async function pageLabels() {
   $('#oLogo').checked = !!opt.logo; $('#oBrand').value = opt.brand || ''; $('#oBig').checked = !!opt.big; $('#oSamt').checked = !!opt.samt; $('#oDate').checked = !!opt.date; $('#oDateV').value = lblDate;
   $('#oCols').value = String(opt.cols); $('#oGap').value = opt.gap; $('#oOx').value = opt.ox; $('#oOy').value = opt.oy; $('#oSc').value = opt.sc; $('#oPw').value = opt.pw || '';
   if (ct) { $('#oPer').checked = !!opt.per; $('#oPer').onchange = $('#oNote').oninput = () => saveOpt(); }
-  $$('#lseg [data-lt]').forEach(b => b.onclick = () => { if (b.dataset.lt !== lblType()) { setLblType(b.dataset.lt); pageLabels(); } });
+  $$('#lseg [data-lt]').forEach(b => b.onclick = () => { if (b.dataset.lt !== lblType()) { setLblType(b.dataset.lt); pageLabels($('#lwh').value); } });
   const saveOpt = () => {
     if (ct) { opt.per = $('#oPer').checked; ctNote = $('#oNote').value.trim(); }
     opt.size = $('#ls').value; opt.design = $('#ld').value; opt.name = $('#oName').checked; opt.loc = $('#oLoc').checked; opt.wh = $('#oWh').checked; opt.company = $('#oCo').checked;
@@ -2139,7 +2142,7 @@ async function pageLabels() {
   function draw() {
     const l = getLabels();
     const total = l.reduce((s, x) => s + (cnt(x) || 0), 0);
-    $('#lcount').textContent = fa(total) + ' برچسب' + (total > 60 ? ' — در پیش‌نمایش فقط ۶۰ برچسب اول دیده می‌شود؛ همه چاپ می‌شوند' : '') + (total > LABEL_PART ? ` (در ${fa(Math.ceil(total / LABEL_PART))} بخش)` : '');
+    $('#lcount').textContent = fa(total) + ' برچسب' + (total > l.filter(x => cnt(x) > 0).length ? ' — از هر کالا فقط یک نمونه نشان داده می‌شود؛ همه چاپ می‌شوند' : '') + (total > LABEL_PART ? ` (در ${fa(Math.ceil(total / LABEL_PART))} بخش)` : '');
     $$('.dz-only').forEach(x => x.hidden = opt.design === 'simple'); $$('.simple-only').forEach(x => x.hidden = opt.design !== 'simple');
     $('#llist').innerHTML = l.length ? `<table><thead><tr><th>کد کالا</th><th>نام کالا</th><th>انبار</th><th>بارکد چاپی</th><th>کد صمت</th>${ct ? '<th>تعداد در کارتن</th><th>چند برچسب (کارتن)</th>' : '<th>تعداد برچسب</th>'}<th></th></tr></thead><tbody>
       ${l.map((x, i) => `<tr><td class="num"><span class="ltr">${esc(x.code)}</span></td><td>${esc(x.name)}</td><td>${whTag(x.wh)}</td><td class="num"><span class="ltr">${esc(x.bc || '—')}</span></td><td class="small"><span class="ltr">${esc(x.samt || '—')}</span></td>
@@ -2172,7 +2175,8 @@ async function pageLabels() {
         const rows = []; for (let i = 0; i < all.length; i += cols) rows.push(all.slice(i, i + cols));
         return rows.map(r => `<div class="lrow"><div class="lrow-in">${r.join('')}${'<div class="blabel lblank"></div>'.repeat(cols - r.length)}</div></div>`).join('');
       };
-      const html = make(0, 60);
+      // preview: one sample of each item with its count, never all copies
+      const html = items.slice(0, 60).map((x, i) => `<figure class="lpv">${sized[i]}<figcaption>${fa(cnt(x))} برچسب</figcaption></figure>`).join('') + (items.length > 60 ? `<span class="muted small">و ${fa(items.length - 60)} کالای دیگر</span>` : '');
       const vars = `--lw:${w}mm;--lh:${h}mm;--lgap:${gap}mm;--lpw:${pw}mm;--lox:${opt.ox}mm;--loy:${opt.oy}mm;--lsc:${opt.sc / 100}`;
       $('#lprev .lsheet').innerHTML = html || '<span class="muted small">—</span>';
       $('#lprev .lsheet').setAttribute('style', vars);
@@ -2189,7 +2193,7 @@ async function pageLabels() {
   $('#lcal').onclick = () => {
     const p = draw.paper; if (!p) return;
     const ticks = n => Array.from({ length: Math.floor(n) + 1 }, (_, i) => `<i style="left:${i}mm" class="${i % 5 ? '' : 'b'}">${i % 10 || !i ? '' : `<em>${i}</em>`}</i>`).join('');
-    const box = k => `<div class="blabel lcal"><div class="lcal-r">${ticks(p.w)}</div><b>${fa(k)}</b><span>کادر باید دقیقا روی لبه برچسب باشد</span></div>`;
+    const box = k => ct ? `<div class="blabel cl ${opt.size === '50x100' ? 'rot' : ''}"><div class="cl-in"><div class="lcal cl-cal"><b>${fa(k)}</b><span>این کادر باید وسط برچسب باشد و هیچ لبه‌ای بریده نشود</span></div></div></div>` : `<div class="blabel lcal"><div class="lcal-r">${ticks(p.w)}</div><b>${fa(k)}</b><span>کادر باید دقیقا روی لبه برچسب باشد</span></div>`;
     const sheet = $('#lprint .lsheet'); if (!sheet) return;
     const keep = sheet.innerHTML, fill = draw.fill; draw.fill = null;
     sheet.innerHTML = `<div class="lrow"><div class="lrow-in">${Array.from({ length: p.cols }, (_, i) => box(i + 1)).join('')}</div></div>`;
@@ -2228,17 +2232,26 @@ async function pageLabels() {
   // Ctrl+P in the browser: all labels in one go
   const host = $('#lprint'), before = () => { if ($('#lprint') !== host) return window.removeEventListener('beforeprint', before); if (draw.fill && !parting) draw.fill(); };
   window.addEventListener('beforeprint', before);
-  $('#lq').onkeydown = async e => {
-    if (e.key !== 'Enter') return;
-    const q = $('#lq').value.trim(); if (!q) return;
+  // item search; the warehouse filter starts on "all" (the same code exists in several warehouses)
+  const find = async pick => {
+    const q = $('#lq').value.trim(), w = $('#lwh').value; if (!q) { $('#lfound').innerHTML = ''; return; }
+    const run = (find.t = (find.t || 0) + 1);
     try {
-      const found = await api('/api/articles?q=' + encodeURIComponent(q));
-      if (found.length === 1) { addLabels(found, ct); $('#lq').value = ''; $('#lfound').innerHTML = ''; beepOk(); draw(); return; }
-      $('#lfound').innerHTML = found.length ? `<div class="found">${found.slice(0, 30).map((a, i) => `<button class="sec sm" data-f="${i}">${esc(a.name)} <span class="ltr muted">${esc(a.code)}</span> ${whTag(a.whName)}</button>`).join('')}</div>` : '<p class="err small">کالایی پیدا نشد</p>';
+      const all = await api('/api/articles?q=' + encodeURIComponent(q) + (w ? '&wh=' + encodeURIComponent(w) : ''));
+      if (run !== find.t || !$('#lfound')) return;   // an older answer
+      const found = w ? all.filter(a => a.wh === w) : all;
+      if (pick && found.length === 1) { addLabels(found, ct); $('#lq').value = ''; $('#lfound').innerHTML = ''; beepOk(); draw(); return; }
+      $('#lfound').innerHTML = found.length ? `<div class="small muted" style="margin:6px 0">${found.length >= 60 ? 'بیش از ' + fa(60) : fa(found.length)} کالا پیدا شد${found.length > 30 ? '؛ ۳۰ تای اول نشان داده شده' : ''}${found.length > 5 ? (w ? '؛ برای کمتر شدن، کد یا نام کامل‌تر بنویسید.' : '؛ برای کمتر شدن، انبار را انتخاب کنید یا کد را کامل‌تر بنویسید.') : ''}</div>
+        <div class="found">${found.slice(0, 30).map((a, i) => `<button class="sec sm" data-f="${i}">${esc(a.name)} <span class="ltr muted">${esc(a.code)}</span> ${whTag(a.whName)}</button>`).join('')}</div>`
+        : `<p class="err small">${w ? 'در این انبار کالایی پیدا نشد' : 'کالایی پیدا نشد'}</p>`;
       $$('#lfound [data-f]').forEach(b => b.onclick = () => { addLabels([found[+b.dataset.f]], ct); draw(); });
     } catch (er) { toast(er.message); }
-    $('#lq').select();
   };
+  $('#lq').onkeydown = async e => { if (e.key !== 'Enter') return; await find(true); if ($('#lq')) $('#lq').select(); };
+  $('#lwh').onchange = () => { find(false); $('#lq').focus(); };
+  api('/api/warehouses').then(ws => { const el = $('#lwh'); if (!el || $('#lprint') !== host) return;
+    el.innerHTML = '<option value="">همه انبارها</option>' + ws.map(w => `<option value="${esc(w.code)}">${esc(w.name)}</option>`).join('');
+    if (ws.some(w => w.code === wh0)) el.value = wh0; }).catch(() => { });
   draw();
   $('#lq').focus();
   // items that were put in the list without the number in a carton: read it from Holoo now

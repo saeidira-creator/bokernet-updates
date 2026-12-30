@@ -341,7 +341,8 @@ select{flex-shrink:0;max-width:100%;width:auto;padding-left:30px}
   body.lbl-page .shell,body.lbl-page .main{display:block!important;margin:0!important;min-height:0!important}
   body.lbl-page .lsheet.roll{display:block}
   .lsheet.roll .lrow + .lrow{page-break-before:always;break-before:page}
-  .lsheet.roll .lrow{width:var(--lpw)!important;height:var(--lh)!important}
+  /* never taller than the printer's own paper: a few tenths of a millimetre too much gave a blank label after every label */
+  .lsheet.roll .lrow{width:var(--lpw)!important;height:calc(min(var(--lh),100vh) - .2mm)!important}
   .lsheet.a4{display:grid;grid-template-columns:repeat(3,70mm);grid-auto-rows:37.1mm}
   .lsheet.a4 .blabel{width:70mm;height:37.1mm}
 }
@@ -959,3 +960,12 @@ tr.raw-bad td{background:#fff3f2}
 .cl-row{display:flex;justify-content:space-around;gap:3mm;font-weight:800;line-height:1.2;white-space:nowrap}
 .cl-note{font-weight:800;line-height:1.25;white-space:nowrap;border-top:.25mm dashed #000}
 .cl svg.bc{width:100%;flex:1 1 auto;min-height:7mm;max-height:none}
+.lpv{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.lpv figcaption{font-size:13px;font-weight:700;color:var(--muted)}
+/* the whole 100x50 label with a 1 mm (0.5 mm top/bottom) safety edge; the paper size in the printer driver must be 100x50 */
+.blabel.cl:not(.rot) .cl-in{position:absolute;top:0;left:0;transform-origin:0 0;transform:translate(1mm,.5mm) scale(.98)}
+.cl-cal{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;text-align:center}
+.cl-cal b{font-size:26pt;line-height:1}
+.cl-cal span{font-size:9pt}
+.lbl-adv{margin:6px 0 2px}
+.lbl-adv > summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 2px}
